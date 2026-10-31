@@ -22,6 +22,10 @@ int interruptCallback(void *opaque) {
     return static_cast<const std::atomic_bool *>(opaque)->load() ? 1 : 0;
 }
 
+bool isProgramStream(const AVFormatContext *context) {
+    return std::strcmp(context->iformat->name, "mpeg") == 0;
+}
+
 } // namespace
 
 void InputDeleter::operator()(AVFormatContext *context) const {
@@ -90,11 +94,23 @@ std::optional<double> packetSeconds(const AVPacket *packet, const AVStream *stre
     return double(time) * av_q2d(stream->time_base);
 }
 
+std::optional<double> keyframeSeconds(const AVFormatContext *context, const AVPacket *packet, const AVStream *stream) {
+    const std::optional<double> time = packetSeconds(packet, stream);
+
+    return time || !isProgramStream(context) ? time : fileStartSeconds(context);
+}
+
 int keyframesBeforeTimesSettle(const AVFormatContext *context, double seekTime) {
-    return std::strcmp(context->iformat->name, "mpeg") == 0 && seekTime >= fileStartSeconds(context) ? 1 : 0;
+    return isProgramStream(context) && seekTime >= fileStartSeconds(context) ? 1 : 0;
 }
 
 bool seekBackward(AVFormatContext *context, int streamIndex, double seconds) {
+    // The start time is the first presentation time, and a seek to it lands past the first keyframe, which is decoded
+    // before that time.
+    if (isProgramStream(context) && seconds < fileStartSeconds(context)) {
+        return av_seek_frame(context, -1, 0, AVSEEK_FLAG_BYTE) >= 0;
+    }
+
     const AVStream *stream = context->streams[streamIndex];
     const auto time = static_cast<std::int64_t>(std::llround(seconds / av_q2d(stream->time_base)));
 
@@ -130,7 +146,7 @@ bool seekToKeyframeBefore(AVFormatContext *context, int streamIndex, double seco
                 if (keyframesToSkip > 0) {
                     --keyframesToSkip;
                 } else {
-                    firstKeyframe = packetSeconds(packet, stream);
+                    firstKeyframe = keyframeSeconds(context, packet, stream);
                 }
             }
 

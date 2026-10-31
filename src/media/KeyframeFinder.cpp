@@ -76,7 +76,7 @@ KeyframeNeighbours KeyframeFinder::neighbours(double seconds) {
         while (!found.after && av_read_frame(input, d->packet) >= 0) {
             const bool isVideo = d->packet->stream_index == d->videoStream;
             const bool isKey = (d->packet->flags & AV_PKT_FLAG_KEY) != 0;
-            const std::optional<double> time = packetSeconds(d->packet, stream);
+            const std::optional<double> time = keyframeSeconds(input, d->packet, stream);
             av_packet_unref(d->packet);
 
             if (!isVideo || !isKey || !time) {

@@ -350,8 +350,9 @@ private:
         VideoState &state = m_videoStates[stream->index];
         const bool isKey = (packet->flags & AV_PKT_FLAG_KEY) != 0;
 
-        if (!state.started && isKey && time && *time >= m_start - timeTolerance) {
-            state.started = true;
+        if (!state.started && isKey) {
+            const std::optional<double> keyframeTime = keyframeSeconds(m_input.get(), packet, stream);
+            state.started = keyframeTime && *keyframeTime >= m_start - timeTolerance;
         }
 
         if (m_end && time && *time >= *m_end - timeTolerance) {
@@ -362,15 +363,20 @@ private:
     }
 
     // A muxer refuses a decoding time that goes back, and some files have them: FFmpeg derives the time of packets
-    // without one (MPEG-PS), and streams get glitches. Such a packet gets the nearest allowed time.
+    // without one (MPEG-PS), and streams get glitches. Such a packet gets the nearest allowed time. The first packets
+    // of an MPEG-PS file can have no times at all after a seek back to its start, and a muxer does not accept that
+    // either; with a presentation time it finds the decoding time itself.
     void keepDecodingTimesGrowing(AVPacket *packet, const AVStream *to) {
-        if (packet->dts == AV_NOPTS_VALUE) {
-            return;
-        }
-
         std::int64_t &last = m_lastDecodingTimes[to->index];
 
-        if (last != AV_NOPTS_VALUE) {
+        if (packet->dts == AV_NOPTS_VALUE) {
+            if (packet->pts != AV_NOPTS_VALUE) {
+                return;
+            }
+
+            packet->dts = last == AV_NOPTS_VALUE ? 0 : last + std::max<std::int64_t>(packet->duration, 1);
+            packet->pts = packet->dts;
+        } else if (last != AV_NOPTS_VALUE) {
             const bool mayRepeat = (m_output.context->oformat->flags & AVFMT_TS_NONSTRICT) != 0 ||
                                    to->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE;
             packet->dts = std::max(packet->dts, last + (mayRepeat ? 0 : 1));

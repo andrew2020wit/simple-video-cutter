@@ -142,6 +142,10 @@ private:
     bool m_lookupRunning = false;
     // A key that repeats does not pile up seeks: the next step starts when the last one has finished.
     bool m_stepPending = false;
+    // The keyframe the last step went to, while the video stays there. mpv can show its picture at a slightly later
+    // time (the time line of Ogg differs a little, the packet times of MPEG-PS can be off by a few frames), and a step
+    // back from that time would find the same keyframe.
+    std::optional<double> m_steppedTo;
     FragmentPlayback m_fragmentPlayback = FragmentPlayback::Off;
     bool m_cutting = false;
     int m_cutProgress = 0;

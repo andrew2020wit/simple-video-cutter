@@ -103,6 +103,7 @@ void AppController::openFile(const QString &path) {
     const int generation = ++m_generation;
     m_lookups.clear();
     m_stepPending = false;
+    m_steppedTo.reset();
     m_fragmentPlayback = FragmentPlayback::Off;
     m_ready = false;
     m_videoPath.clear();
@@ -207,11 +208,13 @@ void AppController::failOpening(const QString &error) {
 }
 
 void AppController::seekTo(double seconds) {
+    m_steppedTo.reset();
     m_fragmentPlayback = FragmentPlayback::Off;
     m_player->seek(seconds);
 }
 
 void AppController::scrubTo(double seconds) {
+    m_steppedTo.reset();
     m_fragmentPlayback = FragmentPlayback::Off;
     m_player->seekFast(seconds);
 }
@@ -239,7 +242,7 @@ void AppController::setEnd() {
 }
 
 void AppController::enqueueLookup(LookupKind kind) {
-    m_lookups.push_back({kind, m_player->position()});
+    m_lookups.push_back({kind, m_steppedTo.value_or(m_player->position())});
     emit canCutChanged();
     runNextLookup();
 }
@@ -290,9 +293,13 @@ void AppController::finishLookup(int generation, const LookupResult &result) {
         m_markers = result.markers;
         emit markersChanged();
 
-        // Without a seek no seekCompleted comes to end the step.
-        if (result.isStep && m_stepPending && (!result.seekTarget || !m_player->seek(*result.seekTarget))) {
-            m_stepPending = false;
+        if (result.isStep && m_stepPending) {
+            if (result.seekTarget && m_player->seek(*result.seekTarget)) {
+                m_steppedTo = m_player->paused() ? result.seekTarget : std::nullopt;
+            } else {
+                // Without a seek no seekCompleted comes to end the step.
+                m_stepPending = false;
+            }
         }
     }
 
@@ -305,6 +312,7 @@ void AppController::playFragment() {
         return;
     }
 
+    m_steppedTo.reset();
     m_fragmentPlayback = FragmentPlayback::Seeking;
     m_player->seek(m_markers.start);
     m_player->setPaused(false);
@@ -326,6 +334,8 @@ void AppController::handlePositionChanged() {
 }
 
 void AppController::handlePausedChanged() {
+    m_steppedTo.reset();
+
     if (m_player->paused()) {
         m_fragmentPlayback = FragmentPlayback::Off;
     }

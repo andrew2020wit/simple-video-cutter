@@ -33,6 +33,10 @@ double fileStartSeconds(const AVFormatContext *context);
 // Time of a packet in seconds on the time line of the packets; decoding time when it has no presentation time.
 std::optional<double> packetSeconds(const AVPacket *packet, const AVStream *stream);
 
+// The same for a keyframe. In MPEG-PS the first keyframe of a file can have no time after a seek back to the start;
+// other keyframes without a time are skipped as those just after a seek (keyframesBeforeTimesSettle).
+std::optional<double> keyframeSeconds(const AVFormatContext *context, const AVPacket *packet, const AVStream *stream);
+
 // First step back when a seek gives no keyframe before a time; it doubles until one is found.
 inline constexpr double firstSearchWindow = 10;
 

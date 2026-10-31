@@ -221,12 +221,48 @@ private slots:
             const Summary fragment = summarize(target);
             QCOMPARE(int(fragment.keyframes.size()), 1);
             QVERIFY(closeTo(fragment.frames.size() * frame, keyframes[i + 1] - keyframes[i], 3 * frame));
+
+            // A fragment is opened after the cut: its only keyframe is decoded before the start time of the file.
+            QString error;
+            const auto finder = KeyframeFinder::open(target, &error);
+            QVERIFY2(finder, qPrintable(error));
+
+            const KeyframeNeighbours around = finder->neighbours(0);
+            QVERIFY(around.before.has_value());
+            QVERIFY(!around.after);
         }
 
         const QString target = m_folder.filePath(QStringLiteral("program-stream-to-end.mpg"));
         const CutResult result = cut("sample.mpg", keyframes[1], std::nullopt, target);
         QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
         QCOMPARE(int(summarize(target).keyframes.size()), int(keyframes.size()) - 1);
+    }
+
+    // F-19: a fragment replaces the source, so the next cut often starts at its first keyframe.
+    void programStreamFragmentOfAFragment() {
+        const std::vector<double> keyframes = summarize(sample("sample.mpg")).keyframes;
+        const QString first = m_folder.filePath(QStringLiteral("program-stream-first.mpg"));
+        const CutResult firstResult = cut("sample.mpg", keyframes[1], keyframes[3], first);
+        QVERIFY2(firstResult.outcome == CutOutcome::Done, qPrintable(firstResult.error));
+
+        QString error;
+        const auto finder = KeyframeFinder::open(first, &error);
+        QVERIFY2(finder, qPrintable(error));
+
+        const KeyframeNeighbours around = finder->neighbours(0);
+        QVERIFY(around.before.has_value());
+        QVERIFY(around.after.has_value());
+
+        const std::atomic_bool cancel = false;
+        const auto ignoreProgress = [](int) {
+        };
+        const QString second = m_folder.filePath(QStringLiteral("program-stream-second.mpg"));
+        const CutResult secondResult = cutFragment({first, second, *around.before, *around.after}, cancel, ignoreProgress);
+        QVERIFY2(secondResult.outcome == CutOutcome::Done, qPrintable(secondResult.error));
+
+        const Summary fragment = summarize(second);
+        QCOMPARE(int(fragment.keyframes.size()), 1);
+        QVERIFY(closeTo(fragment.frames.size() * frame, *around.after - *around.before, 3 * frame));
     }
 
     void scansAllKeyframes_data() {

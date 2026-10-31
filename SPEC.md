@@ -167,7 +167,12 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
   their target (`hr-seek-demuxer-offset`). Other containers do not use this margin: with it, every step to a
   keyframe would decode the whole previous group of pictures.
 - **MPEG-PS** gives wrong packet times just after a seek, even for a keyframe. Searching and cutting therefore skip
-  the first keyframe they read after a seek, unless reading has started from the beginning of the file.
+  the first keyframe they read after a seek, unless reading has started from the beginning of the file. A seek to
+  the start time lands past the first keyframe, so reading from the beginning goes to the first byte; a keyframe
+  without a time there counts as being at the start of the file.
+- **Time of the picture.** mpv can show a keyframe at a slightly later time than its packet says: a few milliseconds
+  in Ogg, a few frames in MPEG-PS. While the video stays where a step has brought it, steps and markers use the time
+  of the keyframe and not the time of the picture.
 - **Cutting** is a remux: read packets, shift their timestamps, write them to a muxer of the same format with
   stream parameters copied (`avcodec_parameters_copy`).
 - **Container of the output** is the format detected on reading, not the file extension. Some formats can be read
