@@ -38,8 +38,8 @@ public:
     // target, for containers where a seek can land past it.
     void loadFile(const QString &path, double seekMargin);
     Q_INVOKABLE void togglePause();
-    // Exact seek to an absolute time.
-    void seek(double seconds);
+    // Exact seek to an absolute time. False when mpv refuses it: seekCompleted will not come.
+    bool seek(double seconds);
     // Fast seek to the keyframe nearest to an absolute time, while the timeline is dragged.
     void seekFast(double seconds);
 
@@ -61,7 +61,7 @@ signals:
 private:
     Q_INVOKABLE void processEvents();
     void handlePropertyChange(const char *name, int format, void *data);
-    void command(const QStringList &arguments);
+    bool command(const QStringList &arguments);
     void setOption(const char *name, const char *value);
 
     std::shared_ptr<mpv_handle> m_handle;

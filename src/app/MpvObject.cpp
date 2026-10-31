@@ -199,8 +199,9 @@ void MpvObject::togglePause() {
     setPaused(!m_paused);
 }
 
-void MpvObject::seek(double seconds) {
-    command({QStringLiteral("seek"), QString::number(std::max(0.0, seconds), 'f', 6), QStringLiteral("absolute+exact")});
+bool MpvObject::seek(double seconds) {
+    return command({QStringLiteral("seek"), QString::number(std::max(0.0, seconds), 'f', 6),
+                    QStringLiteral("absolute+exact")});
 }
 
 void MpvObject::seekFast(double seconds) {
@@ -277,7 +278,7 @@ void MpvObject::handlePropertyChange(const char *name, int format, void *data) {
     }
 }
 
-void MpvObject::command(const QStringList &arguments) {
+bool MpvObject::command(const QStringList &arguments) {
     QList<QByteArray> utf8Arguments;
     std::vector<const char *> pointers;
 
@@ -290,7 +291,8 @@ void MpvObject::command(const QStringList &arguments) {
     }
 
     pointers.push_back(nullptr);
-    mpv_command(m_handle.get(), pointers.data());
+
+    return mpv_command(m_handle.get(), pointers.data()) >= 0;
 }
 
 void MpvObject::setOption(const char *name, const char *value) {

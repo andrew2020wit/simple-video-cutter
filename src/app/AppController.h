@@ -99,6 +99,8 @@ private:
 
     struct LookupResult {
         svc::Markers markers;
+        // A search for the keyframe of a step, and not for a marker.
+        bool isStep;
         std::optional<double> seekTarget;
     };
 

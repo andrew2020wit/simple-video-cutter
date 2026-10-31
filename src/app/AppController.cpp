@@ -90,7 +90,8 @@ void AppController::start(const QString &path) {
     if (path.isEmpty()) {
         emit fileRequested();
     } else {
-        openFile(path);
+        // mpv and FFmpeg would take the start of a relative path such as "a:b.mkv" for a protocol.
+        openFile(QFileInfo(path).absoluteFilePath());
     }
 }
 
@@ -119,8 +120,10 @@ void AppController::openFile(const QString &path) {
         if (finder) {
             const svc::KeyframeNeighbours around = finder->neighbours(0);
 
-            if (around.before || around.after) {
-                firstKeyframe = around.before.value_or(*around.after);
+            if (around.before) {
+                firstKeyframe = *around.before;
+            } else if (around.after) {
+                firstKeyframe = *around.after;
             } else {
                 error = tr("The video has no keyframes.");
             }
@@ -252,7 +255,7 @@ void AppController::runNextLookup() {
 
     m_pool.start([this, lookup, finder = m_finder, markers = m_markers, video = m_video, generation = m_generation] {
         const svc::KeyframeLookup neighbours = [&finder](double seconds) { return finder->neighbours(seconds); };
-        LookupResult result{markers, std::nullopt};
+        LookupResult result{markers, false, std::nullopt};
 
         switch (lookup.kind) {
         case LookupKind::SetStart:
@@ -264,10 +267,12 @@ void AppController::runNextLookup() {
 
             break;
         case LookupKind::PreviousKeyframe:
+            result.isStep = true;
             result.seekTarget = neighbours(lookup.position - 2 * svc::timeTolerance).before;
 
             break;
         case LookupKind::NextKeyframe:
+            result.isStep = true;
             result.seekTarget = neighbours(lookup.position).after;
 
             break;
@@ -285,12 +290,9 @@ void AppController::finishLookup(int generation, const LookupResult &result) {
         m_markers = result.markers;
         emit markersChanged();
 
-        if (m_stepPending) {
-            if (result.seekTarget) {
-                m_player->seek(*result.seekTarget);
-            } else {
-                m_stepPending = false;
-            }
+        // Without a seek no seekCompleted comes to end the step.
+        if (result.isStep && m_stepPending && (!result.seekTarget || !m_player->seek(*result.seekTarget))) {
+            m_stepPending = false;
         }
     }
 
