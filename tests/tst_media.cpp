@@ -14,6 +14,8 @@ extern "C" {
 #include <QTest>
 
 #include <algorithm>
+#include <atomic>
+#include <cmath>
 #include <limits>
 #include <vector>
 

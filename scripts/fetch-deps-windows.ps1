@@ -2,7 +2,9 @@
 # Run from a "Developer PowerShell for VS 2022" (or any shell where lib.exe and dumpbin.exe are on PATH),
 # or let the script locate them through vswhere.
 #
-# The builds are pinned by URL and SHA-256. The upstream projects delete old builds after a while; to update,
+# The builds are pinned by URL and SHA-256. The upstream projects delete old builds after a while: FFmpeg-Builds keeps
+# the last build of each month for years and daily ones for about two weeks, so FFmpeg is pinned to a month-end build;
+# mpv-winbuild-cmake keeps builds for about six weeks. To update,
 # pick new assets from https://github.com/shinchiro/mpv-winbuild-cmake/releases and
 # https://github.com/BtbN/FFmpeg-Builds/releases and update the constants below.
 
@@ -14,8 +16,8 @@ $ErrorActionPreference = "Stop"
 
 $MpvUrl = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261014/mpv-dev-x86_64-20261014-git-ec38361c56.7z"
 $MpvSha256 = "325555b4e0b1d87fb7c92c96010776581599c64e4988052cb9d05e130b52f939"
-$FfmpegUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-14-13-03/ffmpeg-n8.1.3-18-g46d899d7a0-win64-lgpl-shared-8.1.zip"
-$FfmpegSha256 = "38dd3fb973c2e10723489e2173135d60f569953e70a04b885446175f9e9380d6"
+$FfmpegUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n8.1.3-9-g29e619e767-win64-lgpl-shared-8.1.zip"
+$FfmpegSha256 = "3e47bda1607740550141e37c0e49d1e5182b34699f15adfd137ee266d346811a"
 
 function Get-VerifiedDownload([string]$Url, [string]$Sha256, [string]$DownloadDir) {
     $path = Join-Path $DownloadDir ([System.IO.Path]::GetFileName($Url))

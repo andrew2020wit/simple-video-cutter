@@ -16,6 +16,22 @@ macOS.
 
 See also sections 15 and 16 of the [license](LICENSE).
 
+## Installation
+
+Builds are published in [Releases](https://github.com/andrew2020wit/simple-video-cutter/releases). They are portable:
+there is no installer, the application runs from the folder where it was unpacked. The builds are not signed with a
+certificate, so the first start shows a warning of the operating system.
+
+- **Windows 10 / 11, x64** — `simple-video-cutter-<version>-windows-x64.zip`. Unpack the archive and start
+  `bin\simple-video-cutter.exe`. If SmartScreen says "Windows protected your PC": "More info" → "Run anyway".
+- **Linux, x86_64** — `simple-video-cutter-<version>-linux-x86_64.AppImage`. Make the file executable
+  (`chmod +x simple-video-cutter-*.AppImage`) and start it. The AppImage needs FUSE 2: if it does not start, install
+  the `libfuse2` package (`libfuse2t64` on Ubuntu 24.04 and later) or start it with `--appimage-extract-and-run`.
+- **macOS 15 or later, Apple Silicon** — `simple-video-cutter-<version>-macos-arm64.zip`. Unpack the archive and move
+  `simple-video-cutter.app` to "Applications". The first start is blocked by Gatekeeper: close the message, open
+  System Settings → Privacy & Security, click "Open Anyway" and confirm. Alternatively:
+  `xattr -dr com.apple.quarantine /Applications/simple-video-cutter.app`.
+
 ## Usage
 
 1. Start the application: the open file dialog appears right away. A path on the command line skips it:
