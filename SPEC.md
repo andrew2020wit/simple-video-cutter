@@ -8,10 +8,9 @@ The document has these parts:
 1. [Functionality](#1-functionality) — what the application does.
 2. [Out of scope](#2-out-of-scope) — what it deliberately does not do.
 3. [Technology stack](#3-technology-stack) — the chosen stack and technical notes.
-4. [Questions to confirm](#4-questions-to-confirm) — defaults that still need the user's decision.
 
-Items are numbered (`P-xx`, `F-xx`, `Q-xx`) so that they can be referenced. Numbers are never reused, so the
-numbering may have gaps.
+Items are numbered (`P-xx`, `F-xx`) so that they can be referenced. Numbers are never reused, so the numbering may
+have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; new questions are numbered from Q-06.
 
 ---
 
@@ -56,19 +55,23 @@ numbering may have gaps.
 
 ### 1.3. Selecting the fragment
 
-- **F-10. The start marker:** the "Set start" button / `I` puts it on the nearest keyframe at or before the
-  current position.
-- **F-11. The end marker:** the "Set end" button / `O` puts it on the nearest keyframe at or after the current
-  position. After the last keyframe of the video, the marker goes to the end of the video.
-- **F-12. Snapping** moves the markers outwards, so that the fragment always contains everything the user saw
-  between the two positions. The current position itself does not change.
+- **F-10. The start marker:** the "Set start" button / `I` puts it on the keyframe nearest to the current position.
+- **F-11. The end marker:** the "Set end" button / `O` puts it on the keyframe nearest to the current position. The
+  end of the video counts as a possible position of this marker, as if it were a keyframe.
+- **F-12. Snapping** looks in both directions; at an equal distance the earlier keyframe is taken. The fragment can
+  therefore be shorter or longer than the selection. The current position itself does not change.
 - **F-13. Initial state:** the start marker is at the first keyframe, the end marker is at the end of the video.
 - **F-14. Markers on the timeline:** the two markers are shown on the timeline and the part between them is
   highlighted. Next to the timeline are the start time, the end time and the duration of the fragment; they show
   the actual positions after snapping. A click on the start or end time moves the current position there.
-- **F-15. Crossing markers:** if the start marker is set at or after the end marker, the end marker goes back to
-  the end of the video; if the end marker is set at or before the start marker, the start marker goes back to the
-  first keyframe. An empty fragment is therefore impossible.
+- **F-15. Crossing markers:** if the start marker lands after the end marker, the end marker goes back to the end
+  of the video; if the end marker lands before the start marker, the start marker goes back to the first keyframe.
+- **F-30. Markers on the same keyframe:** if the end marker would land on the start marker, it goes to the next
+  keyframe or the end of the video; if the start marker would land on the end marker, it goes to the previous
+  keyframe. An empty fragment is therefore impossible.
+- **F-29. Playing the fragment:** the "Play fragment" button / `P` moves the current position to the start marker,
+  starts playback and pauses at the end marker. Pausing or seeking during this playback ends it: the end marker no
+  longer stops the video.
 
 ### 1.4. Cutting
 
@@ -108,6 +111,7 @@ numbering may have gaps.
 | `M` | Mute |
 | `I` | Set start |
 | `O` | Set end |
+| `P` | Play the fragment |
 | `C` | Cut |
 | `Ctrl+O` | Open video |
 
@@ -141,9 +145,9 @@ numbering may have gaps.
 ### Technical notes
 
 - **Main video stream.** Keyframes are taken from the stream selected by `av_find_best_stream`.
-- **Finding a keyframe.** Container indexes do not always list every keyframe (Matroska cues may be sparse), so a
-  marker position is found by seeking back to an indexed point and reading packet flags forward. Packets are not
-  decoded.
+- **Finding a keyframe.** Container indexes do not always list every keyframe (Matroska cues may be sparse), so the
+  keyframes on both sides of a position are found by seeking back to an indexed point and reading packet flags
+  forward. Packets are not decoded.
 - **Cutting** is a remux: read packets, shift their timestamps, write them to a muxer of the same format with
   stream parameters copied (`avcodec_parameters_copy`).
 - **Container of the output** is the format detected on reading, not the file extension. Some formats can be read
@@ -152,20 +156,3 @@ numbering may have gaps.
   the previous group of pictures, so they are dropped.
 - **Audio** is cut on packet boundaries, so it may start or end a few tens of milliseconds away from the video.
 - **Rotation** and other stream side data are copied with the stream parameters.
-
----
-
-## 4. Questions to confirm
-
-Each question has a default that the rest of this document already follows.
-
-- **Q-01. Name of the result.** Default: a hyphen before the number, `movie-1.mkv` (F-25). Without a separator a
-  name that ends in a digit becomes ambiguous: `clip2.mkv` → `clip21.mkv`.
-- **Q-02. Snapping.** Default: outwards (F-12), the fragment is never shorter than the selection, but it can be
-  longer by up to one group of pictures on each side. The alternative is the nearest keyframe in either direction.
-- **Q-03. Location of the result.** Default: next to the source (F-24), without a dialog. The alternative is a
-  folder chosen by the user.
-- **Q-04. Streams.** Default: all streams are kept (F-23). The alternative is a choice of tracks before cutting,
-  for example to keep one audio track of several.
-- **Q-05. Preview of the fragment.** Default: none. The alternative is a command that plays the part between the
-  markers and stops at the end marker.

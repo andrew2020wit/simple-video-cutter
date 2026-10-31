@@ -24,8 +24,7 @@ re-encoding. `SPEC.md` is the reference for its behaviour.
 
 ## Files
 
-- `SPEC.md` — specification: principles and decisions (`P-xx`), functionality (`F-xx`), technology stack,
-  questions to confirm (`Q-xx`).
+- `SPEC.md` — specification: principles and decisions (`P-xx`), functionality (`F-xx`), technology stack.
 - `AGENTS.md` — this file.
 
 ## Documentation rules
@@ -33,8 +32,8 @@ re-encoding. `SPEC.md` is the reference for its behaviour.
 - All documentation, code, code comments and commit messages are in **English**.
 - The documentation must not promise any warranty or guarantee from the developer: describe behaviour and goals,
   not guarantees.
-- IDs in `SPEC.md` are never renumbered or reused; add new items with the next free number. Obsolete items may be
-  removed, leaving a gap in the numbering.
+- IDs in `SPEC.md` are never renumbered or reused; add new items with the next free number (new questions start at
+  `Q-06`). Obsolete items may be removed, leaving a gap in the numbering.
 - When a decision is made in a discussion, record it in `SPEC.md`.
 
 ## Git
