@@ -50,8 +50,9 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 - **F-05. The video** is shown in the window, keeping its aspect ratio. After opening it is paused on its first
   frame.
 - **F-06. Controls:** play/pause, a timeline, the time `current / total`, volume and mute.
-- **F-07. Seeking:** a click on the timeline or dragging along it; `←` / `→` seek 5 s back / forward.
-- **F-08. Keyframe navigation:** `Ctrl+←` / `Ctrl+→` go to the previous / next keyframe.
+- **F-07. Seeking:** a click on the timeline or dragging along it.
+- **F-08. Keyframe navigation:** `←` / `→` go to the previous / next keyframe. The arrow keys do not seek in any
+  other way.
 - **F-09. Audio** is the default audio track of the file. Subtitles are not shown.
 
 ### 1.3. Selecting the fragment
@@ -106,8 +107,7 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 | Key | Action |
 |-----|--------|
 | `Space` | Play / pause |
-| `←` / `→` | Seek 5 s back / forward |
-| `Ctrl+←` / `Ctrl+→` | Previous / next keyframe |
+| `←` / `→` | Previous / next keyframe |
 | `↑` / `↓` | Volume |
 | `M` | Mute |
 | `I` | Set start |
