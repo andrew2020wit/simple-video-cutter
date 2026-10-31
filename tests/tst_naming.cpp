@@ -25,6 +25,7 @@ private slots:
         QTest::newRow("no extension") << "movie" << "movie-1";
         QTest::newRow("spaces and Cyrillic") << "мой фильм.mp4" << "мой фильм-1.mp4";
         QTest::newRow("case of the extension") << "MOVIE.MKV" << "MOVIE-1.MKV";
+        QTest::newRow("percent signs") << "50%2Foff%1 %3.mkv" << "50%2Foff%1 %3-1.mkv";
     }
 
     void firstFragment() {

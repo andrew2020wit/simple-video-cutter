@@ -11,7 +11,8 @@ QString fragmentPath(const QString &sourcePath) {
     const QString suffix = source.suffix().isEmpty() ? QString() : u'.' + source.suffix();
 
     for (int number = 1;; ++number) {
-        const QString name = QStringLiteral("%1-%2%3").arg(source.completeBaseName()).arg(number).arg(suffix);
+        // No QString::arg: a file name can contain "%2".
+        const QString name = source.completeBaseName() + u'-' + QString::number(number) + suffix;
 
         if (!folder.exists(name)) {
             return folder.filePath(name);
