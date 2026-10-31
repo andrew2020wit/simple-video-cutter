@@ -409,14 +409,18 @@ private slots:
 
     // The frames before the start keyframe in display order need the previous group of pictures.
     void dropsLeadingFramesOfAnOpenGop() {
+        // The times of the keyframes depend on the start time of the file, and FFmpeg versions disagree on it here: the
+        // audio starts before 0.
+        const Summary source = summarize(sample("open-gop.mkv"));
+        const double length = source.keyframes[2] - source.keyframes[1];
         const QString target = m_folder.filePath(QStringLiteral("open-gop-cut.mkv"));
-        const CutResult result = cut("open-gop.mkv", 2, 4, target);
+        const CutResult result = cut("open-gop.mkv", source.keyframes[1], source.keyframes[2], target);
         QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
 
         const Summary fragment = summarize(target);
-        QVERIFY(fragment.frames.front() >= -0.001);
-        QVERIFY(fragment.frames.back() < 2);
-        QVERIFY(closeTo(fragment.keyframes.front(), 0, 0.001));
+        QVERIFY2(fragment.frames.front() >= -0.001, qPrintable(QString::number(fragment.frames.front())));
+        QVERIFY2(fragment.frames.back() < length, qPrintable(QString::number(fragment.frames.back())));
+        QVERIFY2(closeTo(fragment.keyframes.front(), 0, 0.001), qPrintable(QString::number(fragment.keyframes.front())));
     }
 
     void cancelledCutLeavesNoFile() {
