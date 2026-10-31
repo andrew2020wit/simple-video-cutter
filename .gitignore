@@ -1,0 +1,19 @@
+# IDEs and editors
+.idea/
+.vscode/
+CMakeLists.txt.user
+CMakeUserPresets.json
+
+# Build output
+build/
+out/
+
+# Prebuilt Windows dependencies
+deps/
+
+# Release packages
+dist/
+
+# OS files
+.DS_Store
+Thumbs.db
