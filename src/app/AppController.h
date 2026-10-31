@@ -1,0 +1,143 @@
+#pragma once
+
+#include "FragmentCutter.h"
+#include "KeyframeFinder.h"
+#include "Markers.h"
+#include "MpvObject.h"
+
+#include <QObject>
+#include <QQmlEngine>
+#include <QString>
+#include <QThreadPool>
+#include <QUrl>
+
+#include <atomic>
+#include <deque>
+#include <memory>
+#include <optional>
+
+// The application state for QML: the open video, the markers and the cut. Keyframes are searched in the background
+// one request at a time, so that seeking through a slow disk does not stop the window.
+class AppController : public QObject {
+    Q_OBJECT
+    QML_NAMED_ELEMENT(App)
+    QML_SINGLETON
+
+    Q_PROPERTY(MpvObject *player READ player WRITE setPlayer NOTIFY playerChanged)
+    Q_PROPERTY(bool ready READ ready NOTIFY readyChanged)
+    Q_PROPERTY(QString videoName READ videoName NOTIFY readyChanged)
+    Q_PROPERTY(double startMarker READ startMarker NOTIFY markersChanged)
+    Q_PROPERTY(double endMarker READ endMarker NOTIFY markersChanged)
+    Q_PROPERTY(bool canCut READ canCut NOTIFY canCutChanged)
+    Q_PROPERTY(bool cutting READ cutting NOTIFY cuttingChanged)
+    Q_PROPERTY(int cutProgress READ cutProgress NOTIFY cutProgressChanged)
+    Q_PROPERTY(QString message READ message NOTIFY messageChanged)
+    Q_PROPERTY(bool messageIsError READ messageIsError NOTIFY messageChanged)
+
+public:
+    explicit AppController(QObject *parent = nullptr);
+    ~AppController() override;
+
+    MpvObject *player() const;
+    void setPlayer(MpvObject *player);
+    bool ready() const;
+    QString videoName() const;
+    double startMarker() const;
+    double endMarker() const;
+    bool canCut() const;
+    bool cutting() const;
+    int cutProgress() const;
+    QString message() const;
+    bool messageIsError() const;
+
+    // Opens the file given on the command line, or asks for one (F-01).
+    void start(const QString &path);
+
+    Q_INVOKABLE void openUrl(const QUrl &url);
+    Q_INVOKABLE void seekTo(double seconds);
+    Q_INVOKABLE void scrubTo(double seconds);
+    // Previous (-1) or next (1) keyframe (F-08).
+    Q_INVOKABLE void stepKeyframe(int direction);
+    Q_INVOKABLE void setStart();
+    Q_INVOKABLE void setEnd();
+    Q_INVOKABLE void playFragment();
+    Q_INVOKABLE void cut();
+    Q_INVOKABLE void cancelCut();
+    Q_INVOKABLE static QString formatTime(double seconds);
+    Q_INVOKABLE static int physicalKey(int key);
+
+signals:
+    void playerChanged();
+    void readyChanged();
+    void markersChanged();
+    void canCutChanged();
+    void cuttingChanged();
+    void cutProgressChanged();
+    void messageChanged();
+    // A file has to be chosen with the open file dialog.
+    void fileRequested();
+    // The file cannot be opened; the file is requested again after the message.
+    void openFailed(const QString &message);
+
+private:
+    enum class LookupKind {
+        SetStart,
+        SetEnd,
+        PreviousKeyframe,
+        NextKeyframe,
+    };
+
+    struct Lookup {
+        LookupKind kind;
+        double position;
+    };
+
+    struct LookupResult {
+        svc::Markers markers;
+        std::optional<double> seekTarget;
+    };
+
+    enum class FragmentPlayback {
+        Off,
+        Seeking,
+        Playing,
+    };
+
+    void openFile(const QString &path);
+    void finishOpening(int generation, const QString &path, const std::shared_ptr<svc::KeyframeFinder> &finder,
+                       double firstKeyframe, const QString &error);
+    void handleFileLoaded();
+    void failOpening(const QString &error);
+    void enqueueLookup(LookupKind kind);
+    void runNextLookup();
+    void finishLookup(int generation, const LookupResult &result);
+    void handleSeekCompleted();
+    void handlePositionChanged();
+    void handlePausedChanged();
+    void finishCut(const svc::CutResult &result, const QString &targetPath);
+    void setCutProgress(int percent);
+    void setMessage(const QString &message, bool isError);
+
+    MpvObject *m_player = nullptr;
+    QString m_videoPath;
+    bool m_ready = false;
+    double m_firstKeyframe = 0;
+    svc::VideoRange m_video;
+    svc::Markers m_markers;
+    // Used by one background task at a time.
+    std::shared_ptr<svc::KeyframeFinder> m_finder;
+    // Opening a file makes results of older requests obsolete.
+    int m_generation = 0;
+    std::deque<Lookup> m_lookups;
+    bool m_lookupRunning = false;
+    // A key that repeats does not pile up seeks: the next step starts when the last one has finished.
+    bool m_stepPending = false;
+    FragmentPlayback m_fragmentPlayback = FragmentPlayback::Off;
+    bool m_cutting = false;
+    int m_cutProgress = 0;
+    std::atomic_bool m_cancelCut = false;
+    QString m_message;
+    bool m_messageIsError = false;
+    // Last member: its destructor waits for the tasks, which use the others.
+    QThreadPool m_pool;
+};

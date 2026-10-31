@@ -9,10 +9,36 @@ re-encoding. `SPEC.md` is the reference for its behaviour.
 
 ## Current phase
 
-- The functionality is being described: `SPEC.md` is a draft and there is no code yet. Do not start implementing
-  until the user approves the specification.
+- The whole of `SPEC.md` is implemented.
 - `SPEC.md` describes only what the application does. Do not implement new features without the user's approval;
   an approved feature is added to `SPEC.md` as a requirement.
+
+## Code layout
+
+- `src/core` — static library `svc_core`, Qt Core only: marker rules, fragment file names, time format, keyboard
+  layouts. Testable logic without FFmpeg lives here.
+- `src/media` — `svc_media`: `KeyframeFinder` and `cutFragment` on the FFmpeg libraries.
+- `src/app` — the executable: `MpvObject` (libmpv render API in Qt Quick), `AppController` (QML singleton `App`), QML
+  in `src/app/qml`. QML/JavaScript holds presentation logic only.
+- `tests` — Qt Test unit tests (one executable per area); sample videos in `tests/data`, made by
+  `tests/data/make-samples.sh`.
+- `scripts` — fetching Windows dependencies, packaging; `.github/workflows` — CI and releases.
+- UI strings are English, wrapped in `qsTr()` (SPEC P-08).
+
+## Build and test
+
+- Windows: `scripts/fetch-deps-windows.ps1` once, then with `QT_ROOT_DIR` set to the Qt MSVC kit:
+  `cmake --preset windows`, `cmake --build --preset windows`, `ctest --preset windows`. The executables are in
+  `build/windows/RelWithDebInfo`.
+- On the developer's machine `cmake` is often not on `PATH`: after the first configuration `CMAKE_COMMAND` in
+  `build/windows/CMakeCache.txt` gives its folder (`ctest` is there too). Qt is in `C:/Qt/<version>/msvc2022_64`.
+- Linux / macOS: the `unix` presets; libmpv and FFmpeg come from system packages (pkg-config).
+- Run `ctest` after changing code or QML; add data-driven tests for new logic. The `qmllint` test fails on any
+  qmllint warning in `src/app/qml`.
+- Unit tests do not cover how mpv behaves. After a change in seeking or markers, run the application on
+  `tests/data/sample.ts` as well as on an MP4 or MKV: containers without an index behave differently.
+- The pre-commit hook (`.githooks/pre-commit`, enabled by `git config core.hooksPath .githooks`) builds and runs
+  `ctest` before each commit that changes more than documentation; fix a failure instead of `--no-verify`.
 
 ## Key decisions (see `SPEC.md`, section 0)
 
@@ -24,7 +50,10 @@ re-encoding. `SPEC.md` is the reference for its behaviour.
 
 ## Files
 
+- `README.md` — project overview.
 - `SPEC.md` — specification: principles and decisions (`P-xx`), functionality (`F-xx`), technology stack.
+- `THIRD-PARTY.md` — third-party libraries in the release packages and their licenses; installed next to `LICENSE`.
+  Update it when the bundled libraries or their sources change.
 - `AGENTS.md` — this file.
 
 ## Documentation rules
@@ -35,6 +64,13 @@ re-encoding. `SPEC.md` is the reference for its behaviour.
 - IDs in `SPEC.md` are never renumbered or reused; add new items with the next free number (new questions start at
   `Q-06`). Obsolete items may be removed, leaving a gap in the numbering.
 - When a decision is made in a discussion, record it in `SPEC.md`.
+
+## Versioning
+
+- The version is `project(VERSION ...)` in the root `CMakeLists.txt`.
+- After every code change, increment the build number (the last number of the version) in the same commit.
+  Documentation-only changes do not bump it.
+- Each time the version changes, tell the user the new value in chat.
 
 ## Git
 

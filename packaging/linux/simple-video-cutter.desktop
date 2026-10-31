@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Simple Video Cutter
+Comment=Cuts a fragment out of a video on keyframes, without re-encoding
+Exec=simple-video-cutter %f
+Icon=simple-video-cutter
+Terminal=false
+Categories=AudioVideo;Video;AudioVideoEditing;
+MimeType=video/x-matroska;video/mp4;video/x-msvideo;video/quicktime;video/webm;video/mpeg;video/x-ms-wmv;video/mp2t;video/x-flv;video/ogg;

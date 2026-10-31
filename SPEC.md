@@ -1,6 +1,6 @@
 # Simple Video Cutter specification
 
-> Status: **draft**. The functionality is under discussion, there is no code yet.
+> Status: **implementation**. Everything described here is implemented.
 
 The document has these parts:
 
@@ -95,7 +95,7 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 
 - **F-22. Same codecs and container.** The fragment has the same container and the same codecs as the source.
 - **F-23. Streams.** All video, audio and subtitle streams are copied, in the same order and with their language
-  and title. Attachments (for example fonts in MKV) are copied too. Chapters are not copied.
+  and title. Attachments (for example fonts in MKV) and cover art are copied too. Chapters are not copied.
 - **F-24. Location:** the same folder as the source.
 - **F-25. Name:** `<name>-<number>.<extension>`, where `<name>` and `<extension>` are those of the source:
   `movie.mkv` → `movie-1.mkv`, `movie-2.mkv`, …; `movie.part1.mkv` → `movie.part1-1.mkv`. A fragment cut from a
@@ -149,9 +149,16 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 ### Technical notes
 
 - **Main video stream.** Keyframes are taken from the stream selected by `av_find_best_stream`.
+- **Time line.** mpv counts from the start time of the file, which is not 0 in some containers (MPEG-TS), so times
+  are converted between mpv and the packets. In MPEG-TS the audio may start first, and then the first keyframe is a
+  little after the time 0.
 - **Finding a keyframe.** Container indexes do not always list every keyframe (Matroska cues may be sparse), so the
   keyframes on both sides of a position are found by seeking back to an indexed point and reading packet flags
   forward. Packets are not decoded.
+- **Containers without an index** (MPEG-TS, MPEG-PS). A seek to a time can land just past the keyframe at that time.
+  Searching and cutting go further back when reading finds no keyframe, and exact seeks of mpv start 0.5 s before
+  their target (`hr-seek-demuxer-offset`). Other containers do not use this margin: with it, every step to a
+  keyframe would decode the whole previous group of pictures.
 - **Cutting** is a remux: read packets, shift their timestamps, write them to a muxer of the same format with
   stream parameters copied (`avcodec_parameters_copy`).
 - **Container of the output** is the format detected on reading, not the file extension. Some formats can be read

@@ -1,0 +1,337 @@
+#include "FragmentCutter.h"
+#include "KeyframeFinder.h"
+#include "MediaInput.h"
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+}
+
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <algorithm>
+#include <limits>
+#include <vector>
+
+using namespace svc;
+
+namespace {
+
+QString sample(const char *name) {
+    return QStringLiteral(SVC_TEST_DATA_DIR "/") + QString::fromLatin1(name);
+}
+
+// What the tests look at in a file.
+struct Summary {
+    QString format;
+    std::vector<AVCodecID> codecs;
+    std::vector<AVMediaType> types;
+    std::vector<QString> languages;
+    // Of the main video stream, in presentation time and order.
+    std::vector<double> keyframes;
+    std::vector<double> frames;
+    double firstAudio = -1;
+    double lastAudio = -1;
+    int subtitlePackets = 0;
+    int coverArt = 0;
+    double duration = 0;
+};
+
+Summary summarize(const QString &path) {
+    QString error;
+    const InputContext input = openInput(path, nullptr, &error);
+    Summary summary;
+
+    if (!input) {
+        qWarning() << path << error;
+
+        return summary;
+    }
+
+    const int video = mainVideoStream(input.get());
+    const double offset = fileStartSeconds(input.get());
+    summary.format = QString::fromLatin1(input->iformat->name);
+    summary.duration = double(input->duration) / AV_TIME_BASE;
+
+    for (unsigned int i = 0; i < input->nb_streams; ++i) {
+        const AVStream *stream = input->streams[i];
+        const AVDictionaryEntry *language = av_dict_get(stream->metadata, "language", nullptr, 0);
+        summary.codecs.push_back(stream->codecpar->codec_id);
+        summary.types.push_back(stream->codecpar->codec_type);
+        summary.languages.push_back(language ? QString::fromUtf8(language->value) : QString());
+        summary.coverArt += (stream->disposition & AV_DISPOSITION_ATTACHED_PIC) != 0 ? 1 : 0;
+    }
+
+    AVPacket *packet = av_packet_alloc();
+
+    while (av_read_frame(input.get(), packet) >= 0) {
+        const AVStream *stream = input->streams[packet->stream_index];
+        const double time = packetSeconds(packet, stream).value_or(0) - offset;
+
+        if (packet->stream_index == video) {
+            summary.frames.push_back(time);
+
+            if (packet->flags & AV_PKT_FLAG_KEY) {
+                summary.keyframes.push_back(time);
+            }
+        } else if (stream->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
+            if (summary.firstAudio < 0) {
+                summary.firstAudio = time;
+            }
+
+            summary.lastAudio = time;
+        } else if (stream->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE) {
+            ++summary.subtitlePackets;
+        }
+
+        av_packet_unref(packet);
+    }
+
+    av_packet_free(&packet);
+    std::sort(summary.frames.begin(), summary.frames.end());
+
+    return summary;
+}
+
+bool closeTo(double first, double second, double tolerance) {
+    return std::abs(first - second) <= tolerance;
+}
+
+} // namespace
+
+class TestMedia : public QObject {
+    Q_OBJECT
+
+private:
+    static constexpr double frame = 0.04;
+
+    QTemporaryDir m_folder;
+
+    CutResult cut(const char *name, double start, std::optional<double> end, const QString &target) {
+        const std::atomic_bool cancel = false;
+        const auto ignoreProgress = [](int) {
+        };
+
+        return cutFragment({sample(name), target, start, end}, cancel, ignoreProgress);
+    }
+
+private slots:
+    void initTestCase() {
+        QVERIFY(m_folder.isValid());
+    }
+
+    void unsupportedFiles() {
+        QString error;
+
+        QVERIFY(!KeyframeFinder::open(sample("audio-only.m4a"), &error));
+        QVERIFY(!error.isEmpty());
+
+        error.clear();
+        QVERIFY(!KeyframeFinder::open(sample("no-such-file.mkv"), &error));
+        QVERIFY(!error.isEmpty());
+    }
+
+    void neighbours_data() {
+        QTest::addColumn<QString>("name");
+
+        QTest::newRow("mp4") << "sample.mp4";
+        QTest::newRow("mkv") << "sample.mkv";
+        QTest::newRow("ts") << "sample.ts";
+        QTest::newRow("open gop") << "open-gop.mkv";
+    }
+
+    void neighbours() {
+        QFETCH(QString, name);
+
+        const QByteArray file = name.toLatin1();
+        const std::vector<double> keyframes = summarize(sample(file.constData())).keyframes;
+        QCOMPARE(int(keyframes.size()), 3);
+
+        QString error;
+        const auto finder = KeyframeFinder::open(sample(file.constData()), &error);
+        QVERIFY2(finder, qPrintable(error));
+
+        // In MPEG-TS the audio starts first, so the first keyframe is a little after the time 0.
+        KeyframeNeighbours around = finder->neighbours(0);
+        QVERIFY(closeTo(around.before.value_or(*around.after), keyframes[0], 0.001));
+
+        // A seek to the first keyframe must not land past it.
+        around = finder->neighbours(keyframes[0]);
+        QVERIFY(closeTo(*around.before, keyframes[0], 0.001));
+        QVERIFY(closeTo(*around.after, keyframes[1], 0.001));
+
+        around = finder->neighbours(keyframes[1]);
+        QVERIFY(closeTo(*around.before, keyframes[1], 0.001));
+        QVERIFY(closeTo(*around.after, keyframes[2], 0.001));
+
+        around = finder->neighbours(keyframes[1] + 1);
+        QVERIFY(closeTo(*around.before, keyframes[1], 0.001));
+        QVERIFY(closeTo(*around.after, keyframes[2], 0.001));
+
+        // A second search goes back in the file.
+        around = finder->neighbours(keyframes[0] + 1);
+        QVERIFY(closeTo(*around.before, keyframes[0], 0.001));
+        QVERIFY(closeTo(*around.after, keyframes[1], 0.001));
+
+        around = finder->neighbours(keyframes[2] + 1.5);
+        QVERIFY(closeTo(*around.before, keyframes[2], 0.001));
+        QVERIFY(!around.after);
+
+        around = finder->neighbours(keyframes[1] - 0.1);
+        QVERIFY(closeTo(*around.before, keyframes[0], 0.001));
+    }
+
+    void cutsBetweenKeyframes_data() {
+        QTest::addColumn<QString>("name");
+
+        QTest::newRow("mp4") << "sample.mp4";
+        QTest::newRow("mkv") << "sample.mkv";
+        QTest::newRow("ts") << "sample.ts";
+    }
+
+    // The fragment between two keyframes 2 s apart has two seconds of frames, starts on a keyframe at the start of
+    // the file and does not contain the end keyframe (F-27).
+    void cutsBetweenKeyframes() {
+        QFETCH(QString, name);
+
+        const QByteArray file = name.toLatin1();
+        const Summary source = summarize(sample(file.constData()));
+        const QString target = m_folder.filePath(QStringLiteral("between-") + name);
+        const CutResult result = cut(file.constData(), source.keyframes[1], source.keyframes[2], target);
+        QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+
+        const Summary fragment = summarize(target);
+
+        QCOMPARE(fragment.format, source.format);
+        QVERIFY(fragment.codecs == source.codecs);
+        QVERIFY(fragment.languages == source.languages);
+        QCOMPARE(int(fragment.frames.size()), 50);
+        QCOMPARE(int(fragment.keyframes.size()), 1);
+        QVERIFY(closeTo(fragment.frames.front(), 0, 0.1));
+        QVERIFY(closeTo(fragment.frames.back() - fragment.frames.front(), 2 - frame, 0.001));
+        QVERIFY(closeTo(fragment.firstAudio, fragment.frames.front(), 0.1));
+        QVERIFY(closeTo(fragment.lastAudio, fragment.frames.back(), 0.1));
+        QVERIFY(!QFile::exists(target + QStringLiteral(".part")));
+    }
+
+
+    void cutsToTheEndOfTheVideo() {
+        const QString target = m_folder.filePath(QStringLiteral("to-end.mp4"));
+        const CutResult result = cut("sample.mp4", 4, std::nullopt, target);
+        QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+
+        const Summary fragment = summarize(target);
+        QCOMPARE(int(fragment.frames.size()), 50);
+        QVERIFY(closeTo(fragment.frames.front(), 0, 0.001));
+    }
+
+    void cutsFromTheFirstKeyframe() {
+        const QString target = m_folder.filePath(QStringLiteral("from-start.mkv"));
+        const CutResult result = cut("sample.mkv", 0, 2, target);
+        QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+
+        const Summary fragment = summarize(target);
+        QCOMPARE(int(fragment.frames.size()), 50);
+    }
+
+    // F-23: subtitles keep only their cues inside the fragment; the attachment stream goes along.
+    void copiesAllStreams() {
+        const QString target = m_folder.filePath(QStringLiteral("streams.mkv"));
+        const CutResult result = cut("sample.mkv", 2, 4, target);
+        QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+
+        const Summary fragment = summarize(target);
+        const std::vector<AVMediaType> types = {AVMEDIA_TYPE_VIDEO, AVMEDIA_TYPE_AUDIO, AVMEDIA_TYPE_AUDIO,
+                                                AVMEDIA_TYPE_SUBTITLE, AVMEDIA_TYPE_ATTACHMENT};
+        QVERIFY(fragment.types == types);
+        QCOMPARE(fragment.subtitlePackets, 1);
+    }
+
+    void keepsCoverArt_data() {
+        QTest::addColumn<QString>("name");
+
+        QTest::newRow("mp4") << "cover.mp4";
+        QTest::newRow("mkv") << "cover.mkv";
+    }
+
+    void keepsCoverArt() {
+        QFETCH(QString, name);
+
+        const QByteArray file = name.toLatin1();
+        const Summary source = summarize(sample(file.constData()));
+        const QString target = m_folder.filePath(QStringLiteral("cut-") + name);
+        const CutResult result = cut(file.constData(), source.keyframes[1], source.keyframes[2], target);
+        QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+
+        const Summary fragment = summarize(target);
+        QCOMPARE(source.coverArt, 1);
+        QCOMPARE(fragment.coverArt, 1);
+        QVERIFY(fragment.types == source.types);
+        QCOMPARE(int(fragment.frames.size()), 50);
+    }
+
+    // The frames before the start keyframe in display order need the previous group of pictures.
+    void dropsLeadingFramesOfAnOpenGop() {
+        const QString target = m_folder.filePath(QStringLiteral("open-gop-cut.mkv"));
+        const CutResult result = cut("open-gop.mkv", 2, 4, target);
+        QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+
+        const Summary fragment = summarize(target);
+        QVERIFY(fragment.frames.front() >= -0.001);
+        QVERIFY(fragment.frames.back() < 2);
+        QVERIFY(closeTo(fragment.keyframes.front(), 0, 0.001));
+    }
+
+    void cancelledCutLeavesNoFile() {
+        const QString target = m_folder.filePath(QStringLiteral("cancelled.mkv"));
+        std::atomic_bool cancel = false;
+        const auto cancelOnProgress = [&cancel](int) {
+            cancel = true;
+        };
+        const CutResult result = cutFragment({sample("sample.mkv"), target, 0, 4}, cancel, cancelOnProgress);
+
+        QVERIFY(result.outcome == CutOutcome::Cancelled);
+        QVERIFY(!QFile::exists(target));
+        QVERIFY(!QFile::exists(target + QStringLiteral(".part")));
+    }
+
+    void failedCutLeavesNoFile() {
+        const QString target = m_folder.filePath(QStringLiteral("no-such-folder/fragment.mkv"));
+        const CutResult result = cut("sample.mkv", 2, 4, target);
+
+        QVERIFY(result.outcome == CutOutcome::Failed);
+        QVERIFY(!result.error.isEmpty());
+        QVERIFY(!QFile::exists(target));
+    }
+
+    void reportsProgress() {
+        const QString target = m_folder.filePath(QStringLiteral("progress.mkv"));
+        const std::atomic_bool cancel = false;
+        std::vector<int> values;
+        const auto keep = [&values](int percent) {
+            values.push_back(percent);
+        };
+        const CutResult result = cutFragment({sample("sample.mkv"), target, 0, 4}, cancel, keep);
+
+        QVERIFY(result.outcome == CutOutcome::Done);
+        QVERIFY(!values.empty());
+        QVERIFY(std::is_sorted(values.begin(), values.end()));
+        QVERIFY(values.back() > 90);
+    }
+
+    void pathsWithCyrillicLetters() {
+        const QString target = m_folder.filePath(QStringLiteral("фрагмент.mkv"));
+        const CutResult result = cut("sample.mkv", 2, 4, target);
+        QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+
+        QVERIFY(QFile::exists(target));
+        QCOMPARE(int(summarize(target).frames.size()), 50);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestMedia)
+
+#include "tst_media.moc"
