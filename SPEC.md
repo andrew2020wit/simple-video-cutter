@@ -30,6 +30,7 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
   for Linux, zip with an `.app` for macOS.
 - **P-08. The interface language is English.** Strings are wrapped in `qsTr()`.
 - **P-09. No settings.** The application has no settings dialog and keeps no history of files.
+- **P-10. One video per launch.** To work with another video, the user closes the application and starts it again.
 
 ---
 
@@ -37,12 +38,12 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 
 ### 1.1. Opening a video
 
-- **F-01. Opening a file:** the "Open video…" button / `Ctrl+O`, dropping a file onto the window, or a path on
-  the command line: `simple-video-cutter movie.mkv`.
-- **F-02. Without an open video** the window shows the "Open video…" button and a hint about drag & drop.
+- **F-01. Opening a file:** a file is chosen only when the application starts: the open file dialog is shown
+  right away. With a path on the command line, `simple-video-cutter movie.mkv`, the dialog is skipped. There is no
+  command, button or hotkey for opening a file afterwards.
+- **F-02. Cancelling the dialog** closes the application.
 - **F-03. Unsupported files.** A file without a video stream, or one that cannot be read, is not opened: the
-  application shows a message, and the video that was open stays open.
-- **F-04. Opening another video** resets the markers (F-13).
+  application shows a message, then the open file dialog.
 
 ### 1.2. Viewing
 
@@ -77,7 +78,7 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 
 - **F-16. The "Cut" button / `C`** saves the fragment. It is disabled while the fragment is the whole video.
 - **F-17. In the background.** Cutting does not block the window. A progress bar and a "Cancel" button are shown
-  meanwhile; the markers and opening another video are unavailable.
+  meanwhile; the markers are unavailable.
 - **F-18. No partial files.** After a cancellation, an error or closing the window during a cut, no file of the
   fragment is left. Data is written to a temporary file next to the target, which gets its final name when the cut
   has finished.
@@ -113,7 +114,6 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 | `O` | Set end |
 | `P` | Play the fragment |
 | `C` | Cut |
-| `Ctrl+O` | Open video |
 
 - **F-28.** Letter keys also work with a Russian or Ukrainian keyboard layout.
 
@@ -123,6 +123,7 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 
 - Re-encoding, conversion to another format, frame-accurate cutting (P-02, P-03).
 - Several fragments in one operation, joining fragments, batch processing of files.
+- Opening another video in a running application (P-10), drag & drop of files.
 - Filters, cropping, rotation and any other change of the picture or sound.
 - Removing or choosing streams, editing metadata.
 - Audio-only files.
