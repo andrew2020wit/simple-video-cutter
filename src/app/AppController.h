@@ -5,6 +5,7 @@
 #include "Markers.h"
 #include "MpvObject.h"
 
+#include <QList>
 #include <QObject>
 #include <QQmlEngine>
 #include <QString>
@@ -15,6 +16,7 @@
 #include <deque>
 #include <memory>
 #include <optional>
+#include <vector>
 
 // The application state for QML: the open video, the markers and the cut. Keyframes are searched in the background
 // one request at a time, so that seeking through a slow disk does not stop the window.
@@ -28,6 +30,7 @@ class AppController : public QObject {
     Q_PROPERTY(QString videoName READ videoName NOTIFY readyChanged)
     Q_PROPERTY(double startMarker READ startMarker NOTIFY markersChanged)
     Q_PROPERTY(double endMarker READ endMarker NOTIFY markersChanged)
+    Q_PROPERTY(QList<double> keyframes READ keyframes NOTIFY keyframesChanged)
     Q_PROPERTY(bool canCut READ canCut NOTIFY canCutChanged)
     Q_PROPERTY(bool cutting READ cutting NOTIFY cuttingChanged)
     Q_PROPERTY(int cutProgress READ cutProgress NOTIFY cutProgressChanged)
@@ -44,6 +47,7 @@ public:
     QString videoName() const;
     double startMarker() const;
     double endMarker() const;
+    QList<double> keyframes() const;
     bool canCut() const;
     bool cutting() const;
     int cutProgress() const;
@@ -70,6 +74,7 @@ signals:
     void playerChanged();
     void readyChanged();
     void markersChanged();
+    void keyframesChanged();
     void canCutChanged();
     void cuttingChanged();
     void cutProgressChanged();
@@ -107,6 +112,9 @@ private:
     void finishOpening(int generation, const QString &path, const std::shared_ptr<svc::KeyframeFinder> &finder,
                        double firstKeyframe, const QString &error);
     void handleFileLoaded();
+    void startKeyframeScan();
+    void stopKeyframeScan();
+    void addKeyframes(int generation, const std::vector<double> &keyframes);
     void failOpening(const QString &error);
     void enqueueLookup(LookupKind kind);
     void runNextLookup();
@@ -136,6 +144,9 @@ private:
     bool m_cutting = false;
     int m_cutProgress = 0;
     std::atomic_bool m_cancelCut = false;
+    // The list grows while the file is scanned. Each scan has its flag, as the next one can start before it ends.
+    QList<double> m_keyframes;
+    std::shared_ptr<std::atomic_bool> m_cancelScan;
     QString m_message;
     bool m_messageIsError = false;
     // Last member: its destructor waits for the tasks, which use the others.

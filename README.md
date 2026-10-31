@@ -20,7 +20,8 @@ See also sections 15 and 16 of the [license](LICENSE).
 
 1. Start the application: the open file dialog appears right away. A path on the command line skips it:
    `simple-video-cutter movie.mkv`. To work with another video, close the application and start it again.
-2. Find the place: click or drag on the timeline, or go from keyframe to keyframe with `←` / `→`.
+2. Find the place: click or drag on the timeline, or go from keyframe to keyframe with `←` / `→`. Keyframes are the
+   white ticks on the timeline.
 3. Press `I` ("Set start") and `O` ("Set end"). The markers go to the keyframe nearest to the current position, so
    the fragment can be a little shorter or longer than the selection; its actual start, end and duration are shown
    next to the buttons.

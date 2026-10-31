@@ -69,6 +69,9 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 - **F-14. Markers on the timeline:** the two markers are shown on the timeline and the part between them is
   highlighted. Next to the timeline are the start time, the end time and the duration of the fragment; they show
   the actual positions after snapping. A click on the start or end time moves the current position there.
+- **F-31. Keyframes on the timeline:** every keyframe is a thin tick in the lower half of the timeline bar, so that
+  the fragment stays visible where the ticks merge. The ticks appear from left to
+  right while the file is read in the background; the window can be used meanwhile.
 - **F-15. Crossing markers:** if the start marker lands after the end marker, the end marker goes back to the end
   of the video; if the end marker lands before the start marker, the start marker goes back to the first keyframe.
 - **F-30. Markers on the same keyframe:** if the end marker would land on the start marker, it goes to the next
@@ -157,6 +160,8 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 - **Finding a keyframe.** Container indexes do not always list every keyframe (Matroska cues may be sparse), so the
   keyframes on both sides of a position are found by seeking back to an indexed point and reading packet flags
   forward. Packets are not decoded.
+- **All keyframes** (F-31) come from reading the video packets of the whole file. `AVDISCARD_NONKEY` would make this
+  much faster, but with it the MP4 demuxer gets the presentation time of keyframes wrong by a few frames.
 - **Containers without an index** (MPEG-TS, MPEG-PS). A seek to a time can land just past the keyframe at that time.
   Searching and cutting go further back when reading finds no keyframe, and exact seeks of mpv start 0.5 s before
   their target (`hr-seek-demuxer-offset`). Other containers do not use this margin: with it, every step to a

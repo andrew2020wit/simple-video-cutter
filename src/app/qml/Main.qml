@@ -155,6 +155,7 @@ ApplicationWindow {
                     duration: player.duration
                     startMarker: App.startMarker
                     endMarker: App.endMarker
+                    keyframes: App.keyframes
 
                     onSeekRequested: seconds => App.seekTo(seconds)
                     onScrubRequested: seconds => App.scrubTo(seconds)

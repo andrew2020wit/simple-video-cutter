@@ -1,6 +1,7 @@
 qt_add_library(svc_media STATIC
     FragmentCutter.cpp FragmentCutter.h
     KeyframeFinder.cpp KeyframeFinder.h
+    KeyframeScanner.cpp KeyframeScanner.h
     MediaInput.cpp MediaInput.h
 )
 

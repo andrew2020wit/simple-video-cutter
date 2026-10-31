@@ -2,6 +2,7 @@
 
 #include "FragmentNaming.h"
 #include "KeyMapping.h"
+#include "KeyframeScanner.h"
 #include "TimeFormat.h"
 
 #include <QFileInfo>
@@ -15,13 +16,14 @@ constexpr double seekMarginWithoutIndex = 0.5;
 } // namespace
 
 AppController::AppController(QObject *parent) : QObject(parent) {
-    // Keyframe search stays available during a cut.
-    m_pool.setMaxThreadCount(2);
+    // A keyframe search, the scan of the file and a cut run at the same time.
+    m_pool.setMaxThreadCount(3);
 }
 
 AppController::~AppController() {
     // Closing the window during a cut cancels it (F-18).
     m_cancelCut = true;
+    stopKeyframeScan();
     m_pool.waitForDone();
 }
 
@@ -57,6 +59,10 @@ double AppController::startMarker() const {
 
 double AppController::endMarker() const {
     return m_markers.end;
+}
+
+QList<double> AppController::keyframes() const {
+    return m_keyframes;
 }
 
 bool AppController::canCut() const {
@@ -99,6 +105,9 @@ void AppController::openFile(const QString &path) {
     m_fragmentPlayback = FragmentPlayback::Off;
     m_ready = false;
     m_videoPath.clear();
+    stopKeyframeScan();
+    m_keyframes.clear();
+    emit keyframesChanged();
     emit readyChanged();
     emit canCutChanged();
 
@@ -158,6 +167,32 @@ void AppController::handleFileLoaded() {
     emit readyChanged();
     emit markersChanged();
     emit canCutChanged();
+    startKeyframeScan();
+}
+
+void AppController::startKeyframeScan() {
+    const auto cancel = std::make_shared<std::atomic_bool>(false);
+    m_cancelScan = cancel;
+
+    m_pool.start([this, cancel, path = m_videoPath, generation = m_generation] {
+        svc::scanKeyframes(path, *cancel, [this, generation](const std::vector<double> &keyframes) {
+            QMetaObject::invokeMethod(
+                this, [=, this] { addKeyframes(generation, keyframes); }, Qt::QueuedConnection);
+        });
+    });
+}
+
+void AppController::stopKeyframeScan() {
+    if (m_cancelScan) {
+        *m_cancelScan = true;
+    }
+}
+
+void AppController::addKeyframes(int generation, const std::vector<double> &keyframes) {
+    if (generation == m_generation) {
+        m_keyframes.append(QList<double>(keyframes.begin(), keyframes.end()));
+        emit keyframesChanged();
+    }
 }
 
 void AppController::failOpening(const QString &error) {

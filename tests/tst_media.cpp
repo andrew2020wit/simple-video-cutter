@@ -1,5 +1,6 @@
 #include "FragmentCutter.h"
 #include "KeyframeFinder.h"
+#include "KeyframeScanner.h"
 #include "MediaInput.h"
 
 extern "C" {
@@ -182,6 +183,59 @@ private slots:
 
         around = finder->neighbours(keyframes[1] - 0.1);
         QVERIFY(closeTo(*around.before, keyframes[0], 0.001));
+    }
+
+    void scansAllKeyframes_data() {
+        QTest::addColumn<QString>("name");
+
+        QTest::newRow("mp4") << "sample.mp4";
+        QTest::newRow("mkv") << "sample.mkv";
+        QTest::newRow("ts") << "sample.ts";
+        QTest::newRow("open gop") << "open-gop.mkv";
+    }
+
+    void scansAllKeyframes() {
+        QFETCH(QString, name);
+
+        const QByteArray file = name.toLatin1();
+        const std::vector<double> expected = summarize(sample(file.constData())).keyframes;
+        const std::atomic_bool cancel = false;
+        std::vector<double> keyframes;
+
+        scanKeyframes(sample(file.constData()), cancel, [&keyframes](const std::vector<double> &batch) {
+            keyframes.insert(keyframes.end(), batch.begin(), batch.end());
+        });
+
+        QCOMPARE(keyframes.size(), expected.size());
+
+        for (size_t i = 0; i < expected.size(); ++i) {
+            QVERIFY(closeTo(keyframes[i], expected[i], 0.001));
+        }
+    }
+
+    void scanOfAnUnreadableFileFindsNothing() {
+        const std::atomic_bool cancel = false;
+        bool called = false;
+
+        scanKeyframes(sample("no-such-file.mkv"), cancel, [&called](const std::vector<double> &) {
+            called = true;
+        });
+        scanKeyframes(sample("audio-only.m4a"), cancel, [&called](const std::vector<double> &) {
+            called = true;
+        });
+
+        QVERIFY(!called);
+    }
+
+    void cancelledScanFindsNothing() {
+        const std::atomic_bool cancel = true;
+        bool called = false;
+
+        scanKeyframes(sample("sample.mkv"), cancel, [&called](const std::vector<double> &) {
+            called = true;
+        });
+
+        QVERIFY(!called);
     }
 
     void cutsBetweenKeyframes_data() {
