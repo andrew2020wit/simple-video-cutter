@@ -1,12 +1,13 @@
-﻿# Downloads prebuilt libmpv and FFmpeg for Windows into deps/ and creates the MSVC import library for libmpv.
+﻿# Prepares prebuilt libmpv and FFmpeg for Windows in deps/ and creates the MSVC import library for libmpv.
 # Run from a "Developer PowerShell for VS 2022" (or any shell where lib.exe and dumpbin.exe are on PATH),
 # or let the script locate them through vswhere.
 #
-# The builds are pinned by URL and SHA-256. The upstream projects delete old builds after a while: FFmpeg-Builds keeps
-# the last build of each month for years and daily ones for about two weeks, so FFmpeg is pinned to a month-end build;
-# mpv-winbuild-cmake keeps builds for about six weeks. To update,
-# pick new assets from https://github.com/shinchiro/mpv-winbuild-cmake/releases and
-# https://github.com/BtbN/FFmpeg-Builds/releases and update the constants below.
+# libmpv is stored in third-party/: mpv-winbuild-cmake keeps its builds for about six weeks only. To update it, put a
+# new mpv-dev archive from https://github.com/shinchiro/mpv-winbuild-cmake/releases there, delete the old one and
+# update $MpvArchive here and the build in THIRD-PARTY.md.
+#
+# FFmpeg is pinned by URL and SHA-256 to a month-end build of https://github.com/BtbN/FFmpeg-Builds/releases: daily
+# builds are deleted after about two weeks, the last build of each month is kept for years.
 
 param(
     [string]$DepsDir = (Join-Path $PSScriptRoot "..\deps")
@@ -14,8 +15,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$MpvUrl = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261014/mpv-dev-x86_64-20261014-git-ec38361c56.7z"
-$MpvSha256 = "325555b4e0b1d87fb7c92c96010776581599c64e4988052cb9d05e130b52f939"
+$MpvArchive = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "../third-party/mpv-dev-x86_64-20261014-git-ec38361c56.7z"))
 $FfmpegUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n8.1.3-9-g29e619e767-win64-lgpl-shared-8.1.zip"
 $FfmpegSha256 = "3e47bda1607740550141e37c0e49d1e5182b34699f15adfd137ee266d346811a"
 
@@ -84,7 +84,6 @@ $mpvDir = Join-Path $DepsDir "mpv"
 $ffmpegDir = Join-Path $DepsDir "ffmpeg"
 New-Item -ItemType Directory -Force $downloadDir | Out-Null
 
-$mpvArchive = Get-VerifiedDownload $MpvUrl $MpvSha256 $downloadDir
 $ffmpegArchive = Get-VerifiedDownload $FfmpegUrl $FfmpegSha256 $downloadDir
 
 Remove-Item -Recurse -Force $mpvDir -ErrorAction SilentlyContinue

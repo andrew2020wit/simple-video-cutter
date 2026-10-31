@@ -4,3 +4,6 @@ tests/data/** -text
 # Shell scripts run by sh, also on Windows.
 .githooks/* text eol=lf
 *.sh text eol=lf
+
+# The libmpv build: no line ending conversion, no diffs.
+third-party/** binary

@@ -22,7 +22,8 @@ re-encoding. `SPEC.md` is the reference for its behaviour.
   in `src/app/qml`. QML/JavaScript holds presentation logic only.
 - `tests` — Qt Test unit tests (one executable per area); sample videos in `tests/data`, made by
   `tests/data/make-samples.sh`.
-- `scripts` — fetching Windows dependencies, packaging; `.github/workflows` — CI and releases.
+- `scripts` — preparing Windows dependencies, packaging; `.github/workflows` — CI and releases.
+- `third-party` — the libmpv build for Windows; the comment in `scripts/fetch-deps-windows.ps1` says how to update it.
 - UI strings are English, wrapped in `qsTr()` (SPEC P-08).
 
 ## Build and test

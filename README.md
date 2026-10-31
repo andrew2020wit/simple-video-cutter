@@ -75,7 +75,7 @@ Requires CMake ≥ 3.21, a C++20 compiler, Qt ≥ 6.8 (modules qtbase, qtdeclara
 **Windows** (Visual Studio 2022 Build Tools with the C++ workload):
 
 ```powershell
-./scripts/fetch-deps-windows.ps1          # libmpv and FFmpeg into deps/
+./scripts/fetch-deps-windows.ps1          # libmpv from third-party/ and FFmpeg into deps/
 $env:QT_ROOT_DIR = "C:/Qt/6.11.3/msvc2022_64"
 cmake --preset windows
 cmake --build --preset windows

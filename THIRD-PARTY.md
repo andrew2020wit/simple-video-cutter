@@ -17,9 +17,10 @@ libplacebo, zlib). Which of them are in a package and how they are built depends
 - **Windows** (zip): Qt from the official Qt builds; libmpv from
   [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake), which links its dependencies
   statically; FFmpeg from the LGPL shared builds of [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds).
-  The build recipes of both projects list every library with its version and source. The pinned builds are in
-  [scripts/fetch-deps-windows.ps1](scripts/fetch-deps-windows.ps1). The package also contains the Microsoft Visual
-  C++ runtime, redistributed under the Microsoft Visual Studio license terms.
+  The build recipes of both projects list every library with its version and source. The libmpv build, made from mpv
+  commit [ec38361c56](https://github.com/mpv-player/mpv/commit/ec38361c56), is stored in [third-party](third-party);
+  the pinned FFmpeg build is in [scripts/fetch-deps-windows.ps1](scripts/fetch-deps-windows.ps1). The package also
+  contains the Microsoft Visual C++ runtime, redistributed under the Microsoft Visual Studio license terms.
 - **Linux** (AppImage): Qt from the official Qt builds; libmpv, FFmpeg and the libraries they depend on from
   Ubuntu 22.04 packages. Their sources and licenses are available from Ubuntu: <https://packages.ubuntu.com/source/jammy/mpv>,
   <https://packages.ubuntu.com/source/jammy/ffmpeg>.
