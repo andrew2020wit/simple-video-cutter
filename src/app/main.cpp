@@ -2,6 +2,7 @@
 
 #include <QCommandLineParser>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -17,6 +18,17 @@ int main(int argc, char *argv[]) {
     QCoreApplication::setApplicationName(QStringLiteral("simple-video-cutter"));
     QCoreApplication::setApplicationVersion(QStringLiteral(SVC_VERSION));
     QGuiApplication::setDesktopFileName(QStringLiteral("simple-video-cutter"));
+
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+    // The window icon (P-11); on Windows and macOS it comes from the executable and the bundle.
+    QIcon icon;
+
+    for (const int size : {16, 24, 32, 48, 64, 128, 256}) {
+        icon.addFile(QStringLiteral(":/icons/%1.png").arg(size));
+    }
+
+    QGuiApplication::setWindowIcon(icon);
+#endif
 
     // libmpv requires the C numeric locale.
     std::setlocale(LC_NUMERIC, "C");

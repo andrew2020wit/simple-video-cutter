@@ -64,6 +64,8 @@ ctest --preset windows
 To run from the build folder, add `$env:QT_ROOT_DIR/bin` to `PATH`; the executable is in
 `build/windows/RelWithDebInfo`. A local portable folder: `./scripts/package-windows.ps1 -Local` →
 `dist/windows/simple-video-cutter/`. A portable archive: `./scripts/package-windows.ps1 -Version 1.0.0` → `dist/`.
+After a change of `packaging/icons/simple-video-cutter.svg`, `./scripts/make-icons.ps1` regenerates the icons of all
+platforms.
 
 **Linux** (Debian/Ubuntu): `sudo apt install cmake ninja-build pkg-config libmpv-dev libavformat-dev libavcodec-dev
 libavutil-dev` and Qt ≥ 6.8 (from the distribution or the official installer).

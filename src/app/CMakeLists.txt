@@ -44,6 +44,34 @@ target_link_libraries(simple-video-cutter PRIVATE
 
 svc_copy_runtime_dlls(simple-video-cutter)
 
+# The application icon (P-11), generated from packaging/icons/simple-video-cutter.svg by scripts/make-icons.ps1.
+set(SVC_ICON_DIR ${PROJECT_SOURCE_DIR}/packaging/icons)
+
+if(WIN32)
+    # IDI_ICON1 is also the window icon: Qt takes it from the executable.
+    file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/simple-video-cutter.rc
+        CONTENT "IDI_ICON1 ICON \"${SVC_ICON_DIR}/simple-video-cutter.ico\"\n")
+    target_sources(simple-video-cutter PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/simple-video-cutter.rc)
+elseif(APPLE)
+    set_source_files_properties(${SVC_ICON_DIR}/simple-video-cutter.icns PROPERTIES
+        MACOSX_PACKAGE_LOCATION Resources)
+    target_sources(simple-video-cutter PRIVATE ${SVC_ICON_DIR}/simple-video-cutter.icns)
+    set_target_properties(simple-video-cutter PROPERTIES MACOSX_BUNDLE_ICON_FILE simple-video-cutter.icns)
+else()
+    qt_add_resources(simple-video-cutter icons
+        PREFIX /icons
+        BASE ${SVC_ICON_DIR}/png
+        FILES
+            ${SVC_ICON_DIR}/png/16.png
+            ${SVC_ICON_DIR}/png/24.png
+            ${SVC_ICON_DIR}/png/32.png
+            ${SVC_ICON_DIR}/png/48.png
+            ${SVC_ICON_DIR}/png/64.png
+            ${SVC_ICON_DIR}/png/128.png
+            ${SVC_ICON_DIR}/png/256.png
+    )
+endif()
+
 include(GNUInstallDirs)
 
 install(TARGETS simple-video-cutter

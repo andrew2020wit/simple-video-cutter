@@ -1,6 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <rect x="16" y="48" width="224" height="160" rx="20" fill="#1d2733"/>
-  <rect x="16" y="108" width="224" height="40" fill="#1d6fd8"/>
-  <rect x="84" y="88" width="10" height="80" rx="3" fill="#ffffff"/>
-  <rect x="162" y="88" width="10" height="80" rx="3" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Simple Video Cutter: scissors cutting a film strip in two. -->
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f97316"/>
+      <stop offset="1" stop-color="#c2410c"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#background)"/>
+  <g fill="#0f172a">
+    <rect x="8" y="158" width="104" height="64"/>
+    <rect x="144" y="158" width="104" height="64"/>
+  </g>
+  <g fill="#ffffff">
+    <rect x="22" y="166" width="16" height="11" rx="2"/>
+    <rect x="50" y="166" width="16" height="11" rx="2"/>
+    <rect x="78" y="166" width="16" height="11" rx="2"/>
+    <rect x="22" y="203" width="16" height="11" rx="2"/>
+    <rect x="50" y="203" width="16" height="11" rx="2"/>
+    <rect x="78" y="203" width="16" height="11" rx="2"/>
+    <rect x="162" y="166" width="16" height="11" rx="2"/>
+    <rect x="190" y="166" width="16" height="11" rx="2"/>
+    <rect x="218" y="166" width="16" height="11" rx="2"/>
+    <rect x="162" y="203" width="16" height="11" rx="2"/>
+    <rect x="190" y="203" width="16" height="11" rx="2"/>
+    <rect x="218" y="203" width="16" height="11" rx="2"/>
+  </g>
+  <g fill="#ffffff" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">
+    <path d="M88 76 L106 66 L148 170 L136 158 Z"/>
+    <path d="M168 76 L150 66 L108 170 L120 158 Z"/>
+  </g>
+  <g fill="none" stroke="#ffffff" stroke-width="15">
+    <circle cx="76" cy="54" r="26"/>
+    <circle cx="180" cy="54" r="26"/>
+  </g>
+  <circle cx="128" cy="114" r="7" fill="#c2410c"/>
 </svg>

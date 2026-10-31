@@ -32,6 +32,8 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 - **P-09. No settings.** The application has no settings dialog and keeps no history of files.
 - **P-10. No choosing another video.** To work with another video, the user closes the application and starts it
   again. The only file opened in a running application is a new fragment (F-19).
+- **P-11. Application icon.** Scissors cutting a film strip, the same on all platforms. The source is
+  `packaging/icons/simple-video-cutter.svg`; the icons of the platforms are generated from it and committed.
 
 ---
 
