@@ -159,7 +159,7 @@ private slots:
 
         // In MPEG-TS the audio starts first, so the first keyframe is a little after the time 0.
         KeyframeNeighbours around = finder->neighbours(0);
-        QVERIFY(closeTo(around.before.value_or(*around.after), keyframes[0], 0.001));
+        QVERIFY(closeTo(around.before ? *around.before : *around.after, keyframes[0], 0.001));
 
         // A seek to the first keyframe must not land past it.
         around = finder->neighbours(keyframes[0]);
@@ -185,6 +185,48 @@ private slots:
 
         around = finder->neighbours(keyframes[1] - 0.1);
         QVERIFY(closeTo(*around.before, keyframes[0], 0.001));
+    }
+
+    // Just after a seek MPEG-PS gives wrong times: a search and a scan must agree on every keyframe all the same.
+    void programStreamNeighbours() {
+        const std::vector<double> keyframes = summarize(sample("sample.mpg")).keyframes;
+        QVERIFY(keyframes.size() > 3);
+
+        QString error;
+        const auto finder = KeyframeFinder::open(sample("sample.mpg"), &error);
+        QVERIFY2(finder, qPrintable(error));
+
+        for (size_t i = 0; i < keyframes.size(); ++i) {
+            const KeyframeNeighbours around = finder->neighbours(keyframes[i]);
+            QVERIFY(closeTo(*around.before, keyframes[i], 0.001));
+
+            if (i + 1 < keyframes.size()) {
+                QVERIFY(closeTo(*around.after, keyframes[i + 1], 0.001));
+            } else {
+                QVERIFY(!around.after);
+            }
+        }
+    }
+
+    void programStreamFragments() {
+        const std::vector<double> keyframes = summarize(sample("sample.mpg")).keyframes;
+        QVERIFY(keyframes.size() > 3);
+
+        for (size_t i = 0; i + 1 < keyframes.size(); ++i) {
+            const QString target = m_folder.filePath(QStringLiteral("program-stream-%1.mpg").arg(i));
+            const CutResult result = cut("sample.mpg", keyframes[i], keyframes[i + 1], target);
+            QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+
+            // The groups of pictures are open: the last frames before the end keyframe need it, so they are not copied.
+            const Summary fragment = summarize(target);
+            QCOMPARE(int(fragment.keyframes.size()), 1);
+            QVERIFY(closeTo(fragment.frames.size() * frame, keyframes[i + 1] - keyframes[i], 3 * frame));
+        }
+
+        const QString target = m_folder.filePath(QStringLiteral("program-stream-to-end.mpg"));
+        const CutResult result = cut("sample.mpg", keyframes[1], std::nullopt, target);
+        QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+        QCOMPARE(int(summarize(target).keyframes.size()), int(keyframes.size()) - 1);
     }
 
     void scansAllKeyframes_data() {
@@ -352,6 +394,47 @@ private slots:
         QVERIFY(result.outcome == CutOutcome::Cancelled);
         QVERIFY(!QFile::exists(target));
         QVERIFY(!QFile::exists(target + QStringLiteral(".part")));
+    }
+
+    // The packets of M2TS are 4 bytes longer than those of MPEG-TS, which start with the sync byte.
+    void writesM2tsForItsExtension() {
+        const QString target = m_folder.filePath(QStringLiteral("fragment.m2ts"));
+        const CutResult result = cut("sample.ts", 2, 4, target);
+        QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+
+        QFile file(target);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.size() % 192, 0);
+        QCOMPARE(file.read(5).at(4), char(0x47));
+    }
+
+    // F-26: a file with the name of the temporary file is not ours.
+    void keepsAFileNamedLikeTheTemporaryOne_data() {
+        QTest::addColumn<QString>("source");
+        QTest::addColumn<bool>("succeeds");
+
+        QTest::newRow("done") << "sample.mkv" << true;
+        QTest::newRow("failed") << "no-such-file.mkv" << false;
+    }
+
+    void keepsAFileNamedLikeTheTemporaryOne() {
+        QFETCH(QString, source);
+        QFETCH(bool, succeeds);
+
+        const QString target = m_folder.filePath(QStringLiteral("taken-") + source);
+        const QString other = target + QStringLiteral(".part");
+        QFile file(other);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("not ours"), qint64(8));
+        file.close();
+
+        const CutResult result = cut(source.toLatin1().constData(), 2, 4, target);
+
+        QCOMPARE(result.outcome == CutOutcome::Done, succeeds);
+        QCOMPARE(QFile::exists(target), succeeds);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("not ours"));
+        QVERIFY(!QFile::exists(target + QStringLiteral(".2.part")));
     }
 
     void failedCutLeavesNoFile() {

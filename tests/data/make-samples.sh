@@ -24,6 +24,9 @@ rm cues.srt font.ttf
 # MPEG-TS starts at a time that is not 0 (1.4 s), which the player does not show.
 ffmpeg -y -v error "${video[@]}" "${audio[@]}" "${encode[@]}" sample.ts
 
+# MPEG-PS: most packets have no time of their own. The groups of pictures are 1 s long, so it has more keyframes.
+ffmpeg -y -v error "${video[@]}" "${audio[@]}" -c:v mpeg2video -b:v 200k -g 25 -bf 2 -c:a mp2 -b:a 64k sample.mpg
+
 # Open GOP: the keyframes at 2 and 4 s are not IDR frames, and the B-frames before them in display order come after
 # them in the file and refer to the previous group of pictures.
 ffmpeg -y -v error "${video[@]}" "${audio[@]}" -c:v libx264 -preset veryfast -crf 40 -g 50 -keyint_min 50 \

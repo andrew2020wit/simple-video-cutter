@@ -70,6 +70,7 @@ KeyframeNeighbours KeyframeFinder::neighbours(double seconds) {
             return {};
         }
 
+        int keyframesToSkip = keyframesBeforeTimesSettle(input, seekTime);
         KeyframeNeighbours found;
 
         while (!found.after && av_read_frame(input, d->packet) >= 0) {
@@ -79,6 +80,12 @@ KeyframeNeighbours KeyframeFinder::neighbours(double seconds) {
             av_packet_unref(d->packet);
 
             if (!isVideo || !isKey || !time) {
+                continue;
+            }
+
+            if (keyframesToSkip > 0) {
+                --keyframesToSkip;
+
                 continue;
             }
 

@@ -166,6 +166,8 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
   Searching and cutting go further back when reading finds no keyframe, and exact seeks of mpv start 0.5 s before
   their target (`hr-seek-demuxer-offset`). Other containers do not use this margin: with it, every step to a
   keyframe would decode the whole previous group of pictures.
+- **MPEG-PS** gives wrong packet times just after a seek, even for a keyframe. Searching and cutting therefore skip
+  the first keyframe they read after a seek, unless reading has started from the beginning of the file.
 - **Cutting** is a remux: read packets, shift their timestamps, write them to a muxer of the same format with
   stream parameters copied (`avcodec_parameters_copy`).
 - **Container of the output** is the format detected on reading, not the file extension. Some formats can be read

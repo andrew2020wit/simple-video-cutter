@@ -11,6 +11,7 @@ extern "C" {
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 
 namespace svc {
@@ -89,6 +90,10 @@ std::optional<double> packetSeconds(const AVPacket *packet, const AVStream *stre
     return double(time) * av_q2d(stream->time_base);
 }
 
+int keyframesBeforeTimesSettle(const AVFormatContext *context, double seekTime) {
+    return std::strcmp(context->iformat->name, "mpeg") == 0 && seekTime >= fileStartSeconds(context) ? 1 : 0;
+}
+
 bool seekBackward(AVFormatContext *context, int streamIndex, double seconds) {
     const AVStream *stream = context->streams[streamIndex];
     const auto time = static_cast<std::int64_t>(std::llround(seconds / av_q2d(stream->time_base)));
@@ -117,11 +122,16 @@ bool seekToKeyframeBefore(AVFormatContext *context, int streamIndex, double seco
             return false;
         }
 
+        int keyframesToSkip = keyframesBeforeTimesSettle(context, seekTime);
         std::optional<double> firstKeyframe;
 
         while (!firstKeyframe && av_read_frame(context, packet) >= 0) {
             if (packet->stream_index == streamIndex && (packet->flags & AV_PKT_FLAG_KEY) != 0) {
-                firstKeyframe = packetSeconds(packet, stream);
+                if (keyframesToSkip > 0) {
+                    --keyframesToSkip;
+                } else {
+                    firstKeyframe = packetSeconds(packet, stream);
+                }
             }
 
             av_packet_unref(packet);

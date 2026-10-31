@@ -36,6 +36,11 @@ std::optional<double> packetSeconds(const AVPacket *packet, const AVStream *stre
 // First step back when a seek gives no keyframe before a time; it doubles until one is found.
 inline constexpr double firstSearchWindow = 10;
 
+// Keyframes to skip after a seek to a time on the time line of the packets, before times of packets can be trusted. In
+// MPEG-PS most packets have no time of their own: FFmpeg derives it, and just after a seek it gets it wrong even for a
+// keyframe, and decoding times go back. Reading from the start of the file has no such problem.
+int keyframesBeforeTimesSettle(const AVFormatContext *context, double seekTime);
+
 // Seeks to the last point of the stream index at or before the time, or to the start of the file. That point is not
 // always a keyframe: MPEG-TS has no index, and a seek there lands anywhere near the time.
 bool seekBackward(AVFormatContext *context, int streamIndex, double seconds);

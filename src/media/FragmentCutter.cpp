@@ -94,7 +94,26 @@ bool makeAttachment(const AVStream *cover, AVStream *to) {
     return true;
 }
 
-// The output file of a cut. It is removed unless the cut has finished.
+// Creates an empty file next to the target for the data of a cut and returns its path, empty on an error. A file with
+// that name can already exist: it may be someone else's, so it is left alone and the next free name is taken (F-26).
+QString createTemporaryFile(const QString &targetPath, QString *error) {
+    for (int number = 1;; ++number) {
+        const QString suffix = number == 1 ? QStringLiteral(".part") : QStringLiteral(".%1.part").arg(number);
+        QFile file(targetPath + suffix);
+
+        if (file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            return file.fileName();
+        }
+
+        if (!file.exists()) {
+            *error = file.errorString();
+
+            return {};
+        }
+    }
+}
+
+// The output file of a cut. Its temporary file is removed unless the cut has finished.
 struct Output {
     QString temporaryPath;
     AVFormatContext *context = nullptr;
@@ -109,7 +128,7 @@ struct Output {
             avformat_free_context(context);
         }
 
-        if (!finished) {
+        if (!finished && !temporaryPath.isEmpty()) {
             QFile::remove(temporaryPath);
         }
     }
@@ -146,7 +165,6 @@ class Cutter {
 public:
     Cutter(const CutRequest &request, const std::atomic_bool &cancel, const std::function<void(int)> &progress)
         : m_request(request), m_cancel(cancel), m_progress(progress) {
-        m_output.temporaryPath = request.targetPath + QStringLiteral(".part");
     }
 
     CutResult run() {
@@ -216,9 +234,10 @@ private:
                                .arg(QString::fromLatin1(m_input->iformat->name)));
         }
 
-        const QByteArray temporaryPath = m_output.temporaryPath.toUtf8();
+        // The muxer gets the name of the target and not of the temporary file: the extension can matter to it, as MPEG-TS
+        // writes the packets of M2TS for ".m2ts".
         int result = avformat_alloc_output_context2(&m_output.context, nullptr, muxer.constData(),
-                                                    temporaryPath.constData());
+                                                    m_request.targetPath.toUtf8().constData());
 
         if (result < 0) {
             return stopped(QObject::tr("Cannot create the file: %1").arg(ffmpegError(result)));
@@ -264,8 +283,15 @@ private:
             m_streamMap[i] = to->index;
         }
 
-        result = avio_open2(&output->pb, temporaryPath.constData(), AVIO_FLAG_WRITE, &output->interrupt_callback,
-                            nullptr);
+        QString error;
+        m_output.temporaryPath = createTemporaryFile(m_request.targetPath, &error);
+
+        if (m_output.temporaryPath.isEmpty()) {
+            return stopped(QObject::tr("Cannot create the file: %1").arg(error));
+        }
+
+        result = avio_open2(&output->pb, m_output.temporaryPath.toUtf8().constData(), AVIO_FLAG_WRITE,
+                            &output->interrupt_callback, nullptr);
 
         if (result < 0) {
             return stopped(QObject::tr("Cannot create the file: %1").arg(ffmpegError(result)));
@@ -335,6 +361,28 @@ private:
         return state.started && !state.finished && (!time || *time >= m_start - timeTolerance);
     }
 
+    // A muxer refuses a decoding time that goes back, and some files have them: FFmpeg derives the time of packets
+    // without one (MPEG-PS), and streams get glitches. Such a packet gets the nearest allowed time.
+    void keepDecodingTimesGrowing(AVPacket *packet, const AVStream *to) {
+        if (packet->dts == AV_NOPTS_VALUE) {
+            return;
+        }
+
+        std::int64_t &last = m_lastDecodingTimes[to->index];
+
+        if (last != AV_NOPTS_VALUE) {
+            const bool mayRepeat = (m_output.context->oformat->flags & AVFMT_TS_NONSTRICT) != 0 ||
+                                   to->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE;
+            packet->dts = std::max(packet->dts, last + (mayRepeat ? 0 : 1));
+        }
+
+        if (packet->pts != AV_NOPTS_VALUE) {
+            packet->pts = std::max(packet->pts, packet->dts);
+        }
+
+        last = packet->dts;
+    }
+
     CutResult writePacket(AVPacket *packet, const AVStream *from) {
         const AVStream *to = m_output.context->streams[m_streamMap[from->index]];
         const std::int64_t shift = av_rescale_q(m_startInMicroseconds, AV_TIME_BASE_Q, from->time_base);
@@ -348,6 +396,7 @@ private:
         }
 
         av_packet_rescale_ts(packet, from->time_base, to->time_base);
+        keepDecodingTimesGrowing(packet, to);
         packet->stream_index = to->index;
         packet->pos = -1;
 
@@ -381,6 +430,7 @@ private:
         });
         AVPacket *packet = packetHolder.get();
         m_videoStates.assign(m_input->nb_streams, {});
+        m_lastDecodingTimes.assign(m_output.context->nb_streams, AV_NOPTS_VALUE);
 
         while (!m_cancel) {
             const int result = av_read_frame(m_input.get(), packet);
@@ -464,6 +514,8 @@ private:
     Output m_output;
     std::vector<int> m_streamMap;
     std::vector<VideoState> m_videoStates;
+    // By output stream.
+    std::vector<std::int64_t> m_lastDecodingTimes;
     int m_videoStream = -1;
     bool m_hasVideo = false;
     // On the time line of the packets.
