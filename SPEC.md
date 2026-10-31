@@ -30,7 +30,8 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
   for Linux, zip with an `.app` for macOS.
 - **P-08. The interface language is English.** Strings are wrapped in `qsTr()`.
 - **P-09. No settings.** The application has no settings dialog and keeps no history of files.
-- **P-10. One video per launch.** To work with another video, the user closes the application and starts it again.
+- **P-10. No choosing another video.** To work with another video, the user closes the application and starts it
+  again. The only file opened in a running application is a new fragment (F-19).
 
 ---
 
@@ -83,8 +84,9 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 - **F-18. No partial files.** After a cancellation, an error or closing the window during a cut, no file of the
   fragment is left. Data is written to a temporary file next to the target, which gets its final name when the cut
   has finished.
-- **F-19. Result message.** After a successful cut the window shows the name of the new file. The markers stay
-  where they were, so that the next fragment can be set from them.
+- **F-19. Opening the fragment.** After a successful cut the new file replaces the source in the application: it
+  is opened as described in F-05, the markers are reset (F-13) and the window shows the name of the new file. After
+  a cancellation or an error the source stays open and the markers stay where they were.
 - **F-20. The source file** is never changed.
 - **F-21. Errors** (a read-only folder, no free space, a container that cannot be written) are shown as a message
   in the window.
@@ -96,7 +98,8 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
   and title. Attachments (for example fonts in MKV) are copied too. Chapters are not copied.
 - **F-24. Location:** the same folder as the source.
 - **F-25. Name:** `<name>-<number>.<extension>`, where `<name>` and `<extension>` are those of the source:
-  `movie.mkv` → `movie-1.mkv`, `movie-2.mkv`, …; `movie.part1.mkv` → `movie.part1-1.mkv`.
+  `movie.mkv` → `movie-1.mkv`, `movie-2.mkv`, …; `movie.part1.mkv` → `movie.part1-1.mkv`. A fragment cut from a
+  fragment (F-19) follows the same rule: `movie-1.mkv` → `movie-1-1.mkv`.
 - **F-26. Number:** the smallest positive integer for which the file does not exist yet, without leading zeros.
   An existing file is never overwritten.
 - **F-27. Time:** the fragment starts at time 0. The end keyframe (F-11) is not included: it is the first frame
@@ -123,7 +126,7 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 
 - Re-encoding, conversion to another format, frame-accurate cutting (P-02, P-03).
 - Several fragments in one operation, joining fragments, batch processing of files.
-- Opening another video in a running application (P-10), drag & drop of files.
+- Choosing another video in a running application (P-10), drag & drop of files.
 - Filters, cropping, rotation and any other change of the picture or sound.
 - Removing or choosing streams, editing metadata.
 - Audio-only files.
