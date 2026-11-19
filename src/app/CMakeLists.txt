@@ -1,5 +1,6 @@
 qt_add_executable(simple-video-cutter
     main.cpp
+    FramePreviewProvider.cpp FramePreviewProvider.h
 )
 
 set_target_properties(simple-video-cutter PROPERTIES

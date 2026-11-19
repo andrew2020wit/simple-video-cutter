@@ -1,4 +1,5 @@
 #include "FragmentCutter.h"
+#include "FrameGrabber.h"
 #include "KeyframeFinder.h"
 #include "KeyframeScanner.h"
 #include "MediaInput.h"
@@ -499,6 +500,79 @@ private slots:
         QVERIFY(!values.empty());
         QVERIFY(std::is_sorted(values.begin(), values.end()));
         QVERIFY(values.back() > 90);
+    }
+
+    // F-32: the picture for a time is that of the last keyframe at or before it.
+    void framePreview_data() {
+        QTest::addColumn<QString>("name");
+
+        QTest::newRow("mp4") << "sample.mp4";
+        QTest::newRow("mkv") << "sample.mkv";
+        QTest::newRow("ts") << "sample.ts";
+        QTest::newRow("mpeg-ps") << "sample.mpg";
+        QTest::newRow("open gop") << "open-gop.mkv";
+        QTest::newRow("cover art") << "cover.mp4";
+    }
+
+    void framePreview() {
+        QFETCH(QString, name);
+
+        const QByteArray file = name.toLatin1();
+        const Summary summary = summarize(sample(file.constData()));
+        const std::vector<double> &keyframes = summary.keyframes;
+        QVERIFY(keyframes.size() >= 3);
+
+        FrameGrabber grabber(sample(file.constData()));
+        std::vector<VideoFrame> pictures;
+
+        for (const double keyframe : keyframes) {
+            const VideoFrame picture = grabber.grab(keyframe, 320);
+            QVERIFY(!picture.isNull());
+            QCOMPARE(picture.width, 320);
+            QCOMPARE(picture.height, 180);
+            pictures.push_back(picture);
+        }
+
+        for (size_t i = 1; i < pictures.size(); ++i) {
+            QVERIFY2(pictures[i].pixels != pictures[i - 1].pixels, qPrintable(QString::number(keyframes[i])));
+        }
+
+        // Between keyframes and up to the last frame before the next one; from the end of the file back.
+        for (size_t i = pictures.size(); i-- > 0;) {
+            const double next = i + 1 < keyframes.size() ? keyframes[i + 1] : summary.duration;
+
+            for (const double seconds : {(keyframes[i] + next) / 2, next - frame}) {
+                QVERIFY2(grabber.grab(seconds, 320).pixels == pictures[i].pixels, qPrintable(QString::number(seconds)));
+            }
+        }
+
+        // In MPEG-TS the audio starts first, so the first keyframe is a little after the time 0.
+        QVERIFY(grabber.grab(0, 320).pixels == pictures[0].pixels);
+    }
+
+    void framePreviewIsTurnedAsThePlayerShowsIt() {
+        const VideoFrame picture = FrameGrabber(sample("sample.mp4")).grab(2, 320);
+        const VideoFrame turned = FrameGrabber(sample("rotated.mp4")).grab(2, 320);
+        QVERIFY(!picture.isNull());
+        QCOMPARE(turned.width, 180);
+        QCOMPARE(turned.height, 320);
+
+        // A quarter turn counterclockwise: the top left corner goes to the bottom left one.
+        const auto *from = reinterpret_cast<const quint32 *>(picture.pixels.constData());
+        const auto *to = reinterpret_cast<const quint32 *>(turned.pixels.constData());
+
+        for (int y = 0; y < picture.height; ++y) {
+            for (int x = 0; x < picture.width; ++x) {
+                if (to[(picture.width - 1 - x) * turned.width + y] != from[y * picture.width + x]) {
+                    QFAIL(qPrintable(QStringLiteral("pixel %1, %2").arg(x).arg(y)));
+                }
+            }
+        }
+    }
+
+    void noFramePreviewWithoutAPicture() {
+        QVERIFY(FrameGrabber(sample("audio-only.m4a")).grab(1, 320).isNull());
+        QVERIFY(FrameGrabber(sample("no-such-file.mkv")).grab(1, 320).isNull());
     }
 
     void pathsWithCyrillicLetters() {

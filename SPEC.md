@@ -52,8 +52,13 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 
 - **F-05. The video** is shown in the window, keeping its aspect ratio. After opening it is paused on its first
   frame.
+- **F-33. Window title:** the name of the open file, then the name and the version of the application:
+  `movie.mkv — Simple Video Cutter 1.2.3`. Without an open file, only the name and the version.
 - **F-06. Controls:** play/pause, a timeline, the time `current / total`, volume and mute.
 - **F-07. Seeking:** a click on the timeline or dragging along it.
+- **F-32. Frame preview:** while the mouse is over the timeline or drags along it, a picture above the timeline
+  shows the keyframe at or before the time under the mouse, with that time below the picture. The longer side of the
+  picture is 192 px.
 - **F-08. Keyframe navigation:** `←` / `→` go to the previous / next keyframe. The arrow keys do not seek in any
   other way.
 - **F-09. Audio** is the default audio track of the file. Subtitles are not shown.
@@ -144,8 +149,8 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
   Player.
 - **UI:** Qt 6 / QML, presentation logic only in QML/JavaScript.
 - **Playback:** libmpv through its render API in Qt Quick.
-- **Cutting and keyframe search:** FFmpeg libraries (`libavformat`, `libavcodec`, `libavutil`), used in-process;
-  the `ffmpeg` command line tool is not needed.
+- **Cutting, keyframe search and frame previews:** FFmpeg libraries (`libavformat`, `libavcodec`, `libavutil`,
+  `libswscale`), used in-process; the `ffmpeg` command line tool is not needed.
 - **Build:** CMake with presets; on Windows the prebuilt libmpv and FFmpeg are fetched by a script, on Linux and
   macOS they come from system packages.
 - **Tests:** Qt Test.
@@ -173,6 +178,12 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 - **Time of the picture.** mpv can show a keyframe at a slightly later time than its packet says: a few milliseconds
   in Ogg, a few frames in MPEG-PS. While the video stays where a step has brought it, steps and markers use the time
   of the keyframe and not the time of the picture.
+- **Frame preview** (F-32). The file is opened by FFmpeg separately from mpv; pictures are made on the image loading
+  thread of Qt Quick. The last keyframe at or before the time is found by reading packets as in a keyframe search;
+  only that packet is decoded (`libavcodec`) and the picture is scaled by `libswscale` and turned as the display
+  matrix of the stream says. Where the keyframes found so far (F-31) include the last one at or before the time,
+  the picture is requested for that keyframe; further on, for the time rounded down to a step of 1/400 of the video,
+  at least 1 s. Recent pictures are cached (up to 32 MB).
 - **Cutting** is a remux: read packets, shift their timestamps, write them to a muxer of the same format with
   stream parameters copied (`avcodec_parameters_copy`).
 - **Container of the output** is the format detected on reading, not the file extension. Some formats can be read

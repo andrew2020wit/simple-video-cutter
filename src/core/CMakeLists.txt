@@ -1,5 +1,6 @@
 qt_add_library(svc_core STATIC
     FragmentNaming.cpp FragmentNaming.h
+    FramePreview.cpp FramePreview.h
     KeyMapping.cpp KeyMapping.h
     Markers.cpp Markers.h
     TimeFormat.cpp TimeFormat.h

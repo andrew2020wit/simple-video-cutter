@@ -45,6 +45,8 @@ public:
     void setPlayer(MpvObject *player);
     bool ready() const;
     QString videoName() const;
+    // The file being opened or open; empty when there is none.
+    QString videoPath() const;
     double startMarker() const;
     double endMarker() const;
     QList<double> keyframes() const;
@@ -67,6 +69,8 @@ public:
     Q_INVOKABLE void playFragment();
     Q_INVOKABLE void cut();
     Q_INVOKABLE void cancelCut();
+    // The time of the picture over the timeline for the time under the mouse (F-32).
+    Q_INVOKABLE double previewTime(double seconds) const;
     Q_INVOKABLE static QString formatTime(double seconds);
     Q_INVOKABLE static int physicalKey(int key);
 

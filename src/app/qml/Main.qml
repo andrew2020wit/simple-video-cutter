@@ -71,7 +71,9 @@ ApplicationWindow {
     minimumWidth: 720
     minimumHeight: 420
     visible: true
-    title: App.videoName ? qsTr("%1 — Simple Video Cutter").arg(App.videoName) : qsTr("Simple Video Cutter")
+    // F-33. The file name goes in last: it can contain "%2" and the like.
+    title: App.videoName ? qsTr("%2 — Simple Video Cutter %1").arg(Qt.application.version).arg(App.videoName)
+                         : qsTr("Simple Video Cutter %1").arg(Qt.application.version)
 
     palette.window: "#f0f0f0"
     palette.windowText: "#111111"

@@ -1,5 +1,5 @@
 # Finds libmpv and FFmpeg and exposes them as imported targets:
-#   Mpv::Mpv, FFmpeg::avformat, FFmpeg::avcodec, FFmpeg::avutil
+#   Mpv::Mpv, FFmpeg::avformat, FFmpeg::avcodec, FFmpeg::avutil, FFmpeg::swscale
 #
 # Windows: prebuilt binaries in SVC_DEPS_DIR (see scripts/fetch-deps-windows.ps1).
 # Linux and macOS: system packages found through pkg-config.
@@ -18,7 +18,7 @@ if(WIN32)
         IMPORTED_LOCATION "${mpvDll}"
         INTERFACE_INCLUDE_DIRECTORIES "${SVC_DEPS_DIR}/mpv/include")
 
-    foreach(ffmpegLibrary IN ITEMS avformat avcodec avutil)
+    foreach(ffmpegLibrary IN ITEMS avformat avcodec avutil swscale)
         file(GLOB ffmpegDll "${SVC_DEPS_DIR}/ffmpeg/bin/${ffmpegLibrary}-*.dll")
         add_library(FFmpeg::${ffmpegLibrary} SHARED IMPORTED GLOBAL)
         set_target_properties(FFmpeg::${ffmpegLibrary} PROPERTIES
@@ -32,6 +32,7 @@ if(WIN32)
         "${SVC_DEPS_DIR}/ffmpeg/bin/avformat-*.dll"
         "${SVC_DEPS_DIR}/ffmpeg/bin/avcodec-*.dll"
         "${SVC_DEPS_DIR}/ffmpeg/bin/avutil-*.dll"
+        "${SVC_DEPS_DIR}/ffmpeg/bin/swscale-*.dll"
         "${SVC_DEPS_DIR}/ffmpeg/bin/swresample-*.dll")
     set(SVC_RUNTIME_DLLS ${mpvDll} ${ffmpegDlls})
 else()
@@ -39,7 +40,7 @@ else()
     pkg_check_modules(SVC_MPV REQUIRED IMPORTED_TARGET GLOBAL mpv)
     add_library(Mpv::Mpv ALIAS PkgConfig::SVC_MPV)
 
-    foreach(ffmpegLibrary IN ITEMS avformat avcodec avutil)
+    foreach(ffmpegLibrary IN ITEMS avformat avcodec avutil swscale)
         pkg_check_modules(SVC_${ffmpegLibrary} REQUIRED IMPORTED_TARGET GLOBAL lib${ffmpegLibrary})
         add_library(FFmpeg::${ffmpegLibrary} ALIAS PkgConfig::SVC_${ffmpegLibrary})
     endforeach()

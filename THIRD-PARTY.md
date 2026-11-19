@@ -9,7 +9,7 @@ the third-party libraries listed below, each under its own license.
 |---------|---------|-------------|
 | [Qt 6](https://www.qt.io/) (Qt Base, Qt Declarative and their plugins) | LGPL-3.0 | <https://download.qt.io/official_releases/qt/> |
 | [mpv](https://mpv.io/) (libmpv) | GPL-2.0-or-later | <https://github.com/mpv-player/mpv> |
-| [FFmpeg](https://ffmpeg.org/) (libavformat, libavcodec, libavutil, libswresample) | LGPL-2.1-or-later; GPL-2.0-or-later for builds with GPL parts | <https://ffmpeg.org/download.html> |
+| [FFmpeg](https://ffmpeg.org/) (libavformat, libavcodec, libavutil, libswscale, libswresample) | LGPL-2.1-or-later; GPL-2.0-or-later for builds with GPL parts | <https://ffmpeg.org/download.html> |
 
 libmpv and FFmpeg in turn use other open source libraries (for example libass, FreeType, HarfBuzz, FriBidi,
 libplacebo, zlib). Which of them are in a package and how they are built depends on the platform:

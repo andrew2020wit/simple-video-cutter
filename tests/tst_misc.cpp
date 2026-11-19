@@ -1,3 +1,4 @@
+#include "FramePreview.h"
 #include "KeyMapping.h"
 #include "TimeFormat.h"
 
@@ -7,6 +8,34 @@ class TestMisc : public QObject {
     Q_OBJECT
 
 private slots:
+    // F-32.
+    void framePreviewTime_data() {
+        QTest::addColumn<QList<double>>("keyframes");
+        QTest::addColumn<double>("duration");
+        QTest::addColumn<double>("seconds");
+        QTest::addColumn<double>("expected");
+
+        const QList<double> keyframes{0.05, 2, 4};
+
+        QTest::newRow("between keyframes") << keyframes << 6.0 << 3.0 << 2.0;
+        QTest::newRow("on a keyframe") << keyframes << 6.0 << 2.0 << 2.0;
+        QTest::newRow("a rounding before a keyframe") << keyframes << 6.0 << 1.9998 << 2.0;
+        QTest::newRow("before the first keyframe") << keyframes << 6.0 << 0.0 << 0.05;
+        QTest::newRow("after the last keyframe found") << keyframes << 6.0 << 5.5 << 5.0;
+        QTest::newRow("a step of 1/400 of a long video") << QList<double>{0, 2} << 1000.0 << 7.4 << 5.0;
+        QTest::newRow("not below the last keyframe found") << QList<double>{0, 2} << 1000.0 << 2.3 << 2.0;
+        QTest::newRow("no keyframes found yet") << QList<double>{} << 6.0 << 3.7 << 3.0;
+    }
+
+    void framePreviewTime() {
+        QFETCH(QList<double>, keyframes);
+        QFETCH(double, duration);
+        QFETCH(double, seconds);
+        QFETCH(double, expected);
+
+        QCOMPARE(svc::framePreviewTime(keyframes, duration, seconds), expected);
+    }
+
     void formatTime_data() {
         QTest::addColumn<double>("seconds");
         QTest::addColumn<QString>("expected");

@@ -39,5 +39,8 @@ ffmpeg -y -v error -i sample.mp4 -c copy -attach cover.jpg -metadata:s:t:0 mimet
     -metadata:s:t:0 filename=cover.jpg cover.mkv
 rm cover.jpg
 
+# The player shows the picture turned by 90° counterclockwise.
+ffmpeg -y -v error -display_rotation:v:0 90 -i sample.mp4 -c copy rotated.mp4
+
 # No video stream.
 ffmpeg -y -v error "${audio[@]}" -c:a aac -b:a 24k audio-only.m4a

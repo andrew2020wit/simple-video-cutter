@@ -41,7 +41,8 @@ certificate, so the first start shows a warning of the operating system.
 1. Start the application: the open file dialog appears right away. A path on the command line skips it:
    `simple-video-cutter movie.mkv`. To work with another video, close the application and start it again.
 2. Find the place: click or drag on the timeline, or go from keyframe to keyframe with `←` / `→`. Keyframes are the
-   white ticks on the timeline.
+   white ticks on the timeline; with the mouse over it, a picture above shows the keyframe at or before the time under
+   the mouse.
 3. Press `I` ("Set start") and `O` ("Set end"). The markers go to the keyframe nearest to the current position, so
    the fragment can be a little shorter or longer than the selection; its actual start, end and duration are shown
    next to the buttons.
@@ -66,7 +67,7 @@ Letter keys also work with a Russian or Ukrainian keyboard layout.
 ## Technologies
 
 C++20, [Qt 6](https://www.qt.io/) / QML, [libmpv](https://mpv.io/) for playback and the
-[FFmpeg](https://ffmpeg.org/) libraries for finding keyframes and cutting.
+[FFmpeg](https://ffmpeg.org/) libraries for finding keyframes, frame previews and cutting.
 
 ## Build
 
@@ -89,7 +90,7 @@ After a change of `packaging/icons/simple-video-cutter.svg`, `./scripts/make-ico
 platforms.
 
 **Linux** (Debian/Ubuntu): `sudo apt install cmake ninja-build pkg-config libmpv-dev libavformat-dev libavcodec-dev
-libavutil-dev` and Qt ≥ 6.8 (from the distribution or the official installer).
+libavutil-dev libswscale-dev` and Qt ≥ 6.8 (from the distribution or the official installer).
 **macOS**: `brew install cmake ninja pkg-config mpv ffmpeg qt`. Then:
 
 ```bash

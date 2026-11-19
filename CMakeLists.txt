@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(SimpleVideoCutter
-    VERSION 0.9.6
+    VERSION 0.9.7
     DESCRIPTION "Minimal desktop application that cuts a fragment out of a video on keyframes, without re-encoding"
     HOMEPAGE_URL "https://github.com/andrew2020wit/simple-video-cutter"
     LANGUAGES C CXX)

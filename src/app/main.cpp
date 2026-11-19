@@ -1,4 +1,5 @@
 #include "AppController.h"
+#include "FramePreviewProvider.h"
 
 #include <QCommandLineParser>
 #include <QGuiApplication>
@@ -46,6 +47,9 @@ int main(int argc, char *argv[]) {
     const QStringList files = parser.positionalArguments();
 
     QQmlApplicationEngine engine;
+    // Owned by the engine.
+    auto *framePreview = new FramePreviewProvider;
+    engine.addImageProvider(QStringLiteral("frame"), framePreview);
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &application, []() { QCoreApplication::exit(1); },
         Qt::QueuedConnection);
@@ -56,6 +60,9 @@ int main(int argc, char *argv[]) {
     }
 
     auto *app = engine.singletonInstance<AppController *>("SimpleVideoCutter", "App");
+    QObject::connect(app, &AppController::readyChanged, app, [app, framePreview] {
+        framePreview->setVideo(app->ready() ? app->videoPath() : QString());
+    });
     app->start(files.isEmpty() ? QString() : files.front());
 
     return application.exec();

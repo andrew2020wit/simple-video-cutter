@@ -1,6 +1,7 @@
 #include "AppController.h"
 
 #include "FragmentNaming.h"
+#include "FramePreview.h"
 #include "KeyMapping.h"
 #include "KeyframeScanner.h"
 #include "TimeFormat.h"
@@ -51,6 +52,10 @@ bool AppController::ready() const {
 
 QString AppController::videoName() const {
     return QFileInfo(m_videoPath).fileName();
+}
+
+QString AppController::videoPath() const {
+    return m_videoPath;
 }
 
 double AppController::startMarker() const {
@@ -403,6 +408,10 @@ void AppController::setMessage(const QString &message, bool isError) {
     m_message = message;
     m_messageIsError = isError;
     emit messageChanged();
+}
+
+double AppController::previewTime(double seconds) const {
+    return svc::framePreviewTime(m_keyframes, m_video.end, seconds);
 }
 
 QString AppController::formatTime(double seconds) {

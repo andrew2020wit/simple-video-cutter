@@ -59,7 +59,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build pkg-config libmpv-dev libavformat-dev libavcodec-dev libavutil-dev \
-            libgl-dev libxkbcommon-dev libegl1 libfuse2
+            libswscale-dev libgl-dev libxkbcommon-dev libegl1 libfuse2
           ./scripts/package-linux.sh "$VERSION"
 
       - name: Package (macOS)

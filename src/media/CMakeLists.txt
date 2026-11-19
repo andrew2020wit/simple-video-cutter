@@ -1,5 +1,6 @@
 qt_add_library(svc_media STATIC
     FragmentCutter.cpp FragmentCutter.h
+    FrameGrabber.cpp FrameGrabber.h
     KeyframeFinder.cpp KeyframeFinder.h
     KeyframeScanner.cpp KeyframeScanner.h
     MediaInput.cpp MediaInput.h
@@ -8,5 +9,5 @@ qt_add_library(svc_media STATIC
 target_include_directories(svc_media PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(svc_media
     PUBLIC svc_core Qt6::Core
-    PRIVATE FFmpeg::avformat FFmpeg::avcodec FFmpeg::avutil
+    PRIVATE FFmpeg::avformat FFmpeg::avcodec FFmpeg::avutil FFmpeg::swscale
 )
