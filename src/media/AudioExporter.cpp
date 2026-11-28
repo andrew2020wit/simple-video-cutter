@@ -1,5 +1,6 @@
 #include "AudioExporter.h"
 
+#include "CoverPicture.h"
 #include "FragmentNaming.h"
 #include "Markers.h"
 #include "MediaInput.h"
@@ -29,12 +30,21 @@ constexpr double readBehind = 5;
 // And behind it: reading goes on this far past the end of the fragment.
 constexpr double readAhead = 5;
 
+// Where a container keeps a picture (F-39).
+enum class PictureKind {
+    None,
+    AttachedPicture,
+    MatroskaAttachment,
+    OggComment,
+};
+
 struct Container {
     const char *muxer;
     const char *extension;
+    PictureKind picture;
 };
 
-constexpr Container matroskaAudio{"matroska", "mka"};
+constexpr Container matroskaAudio{"matroska", "mka", PictureKind::MatroskaAttachment};
 
 bool isPcm(AVCodecID codec) {
     const AVCodecDescriptor *descriptor = avcodec_descriptor_get(codec);
@@ -47,31 +57,31 @@ std::optional<Container> usualContainer(AVCodecID codec) {
     switch (codec) {
     case AV_CODEC_ID_AAC:
     case AV_CODEC_ID_ALAC:
-        return Container{"ipod", "m4a"};
+        return Container{"ipod", "m4a", PictureKind::AttachedPicture};
     case AV_CODEC_ID_MP3:
-        return Container{"mp3", "mp3"};
+        return Container{"mp3", "mp3", PictureKind::AttachedPicture};
     case AV_CODEC_ID_MP2:
-        return Container{"mp2", "mp2"};
+        return Container{"mp2", "mp2", PictureKind::None};
     case AV_CODEC_ID_AC3:
-        return Container{"ac3", "ac3"};
+        return Container{"ac3", "ac3", PictureKind::None};
     case AV_CODEC_ID_EAC3:
-        return Container{"eac3", "eac3"};
+        return Container{"eac3", "eac3", PictureKind::None};
     case AV_CODEC_ID_DTS:
-        return Container{"dts", "dts"};
+        return Container{"dts", "dts", PictureKind::None};
     case AV_CODEC_ID_TRUEHD:
-        return Container{"truehd", "thd"};
+        return Container{"truehd", "thd", PictureKind::None};
     case AV_CODEC_ID_FLAC:
-        return Container{"flac", "flac"};
+        return Container{"flac", "flac", PictureKind::AttachedPicture};
     case AV_CODEC_ID_OPUS:
-        return Container{"opus", "opus"};
+        return Container{"opus", "opus", PictureKind::OggComment};
     case AV_CODEC_ID_VORBIS:
-        return Container{"ogg", "ogg"};
+        return Container{"ogg", "ogg", PictureKind::OggComment};
     default:
         break;
     }
 
     if (isPcm(codec)) {
-        return Container{"wav", "wav"};
+        return Container{"wav", "wav", PictureKind::None};
     }
 
     return std::nullopt;
@@ -158,6 +168,8 @@ private:
         bool started = false;
         bool finished = false;
         bool hasAudio = false;
+        // The output stream of an attached picture, -1 without one.
+        int pictureStream = -1;
     };
 
     AudioExportResult stopped(const QString &error) const {
@@ -199,6 +211,14 @@ private:
             return stopped(QObject::tr("The video has no audio track."));
         }
 
+        const bool takesPicture = std::any_of(containers.begin(), containers.end(), [](const Container &container) {
+            return container.picture != PictureKind::None;
+        });
+
+        if (takesPicture) {
+            m_picture = coverPicture(m_input.get(), m_request.sourcePath, m_request.frameTime, m_cancel);
+        }
+
         QStringList extensions;
 
         for (const Container &container : containers) {
@@ -226,12 +246,92 @@ private:
             // The only track of the file.
             to->disposition |= AV_DISPOSITION_DEFAULT;
 
+            if (!addPicture(track, to, containers[i].picture)) {
+                return stopped(ffmpegError(AVERROR(ENOMEM)));
+            }
+
             if (const QString error = track.output->open(); !error.isEmpty()) {
+                return stopped(error);
+            }
+
+            if (const QString error = writePicture(track); !error.isEmpty()) {
                 return stopped(error);
             }
         }
 
         return done();
+    }
+
+    // F-39. False without memory.
+    bool addPicture(Track &track, AVStream *audio, PictureKind kind) {
+        if (m_picture.isNull() || kind == PictureKind::None) {
+            return true;
+        }
+
+        if (kind == PictureKind::OggComment) {
+            return av_dict_set(&audio->metadata, "METADATA_BLOCK_PICTURE", m_picture.flacPictureBlock().constData(),
+                               0) >= 0;
+        }
+
+        AVStream *stream = avformat_new_stream(track.output->context(), nullptr);
+
+        if (!stream) {
+            return false;
+        }
+
+        AVCodecParameters *parameters = stream->codecpar;
+        parameters->codec_id = m_picture.isPng ? AV_CODEC_ID_PNG : AV_CODEC_ID_MJPEG;
+
+        if (kind == PictureKind::MatroskaAttachment) {
+            const qsizetype size = m_picture.data.size();
+            auto *data = static_cast<uint8_t *>(av_mallocz(size_t(size) + AV_INPUT_BUFFER_PADDING_SIZE));
+
+            if (!data) {
+                return false;
+            }
+
+            std::memcpy(data, m_picture.data.constData(), size_t(size));
+            parameters->codec_type = AVMEDIA_TYPE_ATTACHMENT;
+            parameters->extradata = data;
+            parameters->extradata_size = int(size);
+
+            return av_dict_set(&stream->metadata, "filename", m_picture.isPng ? "cover.png" : "cover.jpg", 0) >= 0 &&
+                   av_dict_set(&stream->metadata, "mimetype", m_picture.mimeType(), 0) >= 0;
+        }
+
+        parameters->codec_type = AVMEDIA_TYPE_VIDEO;
+        parameters->width = m_picture.width;
+        parameters->height = m_picture.height;
+        stream->disposition = AV_DISPOSITION_ATTACHED_PIC;
+        stream->time_base = AVRational{1, 90000};
+        track.pictureStream = stream->index;
+
+        // ID3 and FLAC take the type of the picture from the comment.
+        return av_dict_set(&stream->metadata, "comment", "Cover (front)", 0) >= 0;
+    }
+
+    // An attached picture is the only packet of its stream, written after the header.
+    QString writePicture(const Track &track) {
+        if (track.pictureStream < 0) {
+            return {};
+        }
+
+        std::unique_ptr<AVPacket, void (*)(AVPacket *)> picture(av_packet_alloc(), [](AVPacket *packet) {
+            av_packet_free(&packet);
+        });
+
+        if (!picture || av_new_packet(picture.get(), int(m_picture.data.size())) < 0) {
+            return ffmpegError(AVERROR(ENOMEM));
+        }
+
+        std::memcpy(picture->data, m_picture.data.constData(), size_t(m_picture.data.size()));
+        picture->stream_index = track.pictureStream;
+        picture->flags |= AV_PKT_FLAG_KEY;
+        picture->pts = 0;
+        picture->dts = 0;
+        const int result = av_interleaved_write_frame(track.output->context(), picture.get());
+
+        return result < 0 ? QObject::tr("Cannot write the file: %1").arg(ffmpegError(result)) : QString();
     }
 
     bool seekToStart() {
@@ -382,6 +482,7 @@ private:
     std::vector<Track> m_tracks;
     // Index in m_tracks by input stream, -1 for other streams.
     std::vector<int> m_trackOfStream;
+    CoverPicture m_picture;
     // On the time line of the packets.
     std::optional<double> m_start;
     std::optional<double> m_end;

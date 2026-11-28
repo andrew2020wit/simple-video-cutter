@@ -8,6 +8,7 @@
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libswscale/swscale.h>
 }
 
 #include <QDir>
@@ -48,6 +49,11 @@ struct Summary {
     std::vector<qint64> bytes;
     int subtitlePackets = 0;
     int coverArt = 0;
+    // The first cover art.
+    AVCodecID coverCodec = AV_CODEC_ID_NONE;
+    int coverWidth = 0;
+    int coverHeight = 0;
+    QByteArray cover;
     double duration = 0;
 };
 
@@ -73,7 +79,14 @@ Summary summarize(const QString &path) {
         summary.codecs.push_back(stream->codecpar->codec_id);
         summary.types.push_back(stream->codecpar->codec_type);
         summary.languages.push_back(language ? QString::fromUtf8(language->value) : QString());
-        summary.coverArt += (stream->disposition & AV_DISPOSITION_ATTACHED_PIC) != 0 ? 1 : 0;
+
+        if ((stream->disposition & AV_DISPOSITION_ATTACHED_PIC) != 0 && summary.coverArt++ == 0) {
+            summary.coverCodec = stream->codecpar->codec_id;
+            summary.coverWidth = stream->codecpar->width;
+            summary.coverHeight = stream->codecpar->height;
+            summary.cover = QByteArray(reinterpret_cast<const char *>(stream->attached_pic.data),
+                                       stream->attached_pic.size);
+        }
     }
 
     AVPacket *packet = av_packet_alloc();
@@ -115,6 +128,68 @@ bool closeTo(double first, double second, double tolerance) {
     return std::abs(first - second) <= tolerance;
 }
 
+struct DecodedFrame {
+    double time = 0;
+    QByteArray pixels;
+};
+
+// Every frame of the main video stream, decoded from the start of the file without seeking, in presentation order. The
+// pixels are those of FrameGrabber for a picture of the size of the video.
+std::vector<DecodedFrame> decodeAllFrames(const QString &path) {
+    QString error;
+    const InputContext input = openInput(path, nullptr, &error);
+    std::vector<DecodedFrame> frames;
+
+    if (!input) {
+        return frames;
+    }
+
+    const int video = mainVideoStream(input.get());
+    const AVStream *stream = input->streams[video];
+    const double offset = fileStartSeconds(input.get());
+    const AVCodec *decoder = avcodec_find_decoder(stream->codecpar->codec_id);
+    AVCodecContext *codec = avcodec_alloc_context3(decoder);
+    AVPacket *packet = av_packet_alloc();
+    AVFrame *frame = av_frame_alloc();
+
+    const auto receive = [&] {
+        while (avcodec_receive_frame(codec, frame) == 0) {
+            const int width = frame->width;
+            const int height = frame->height;
+            SwsContext *converter = sws_getContext(width, height, AVPixelFormat(frame->format), width, height,
+                                                   AV_PIX_FMT_RGB32, SWS_BILINEAR, nullptr, nullptr, nullptr);
+            QByteArray pixels(qsizetype(width) * height * 4, Qt::Uninitialized);
+            std::uint8_t *destination[4] = {reinterpret_cast<std::uint8_t *>(pixels.data()), nullptr, nullptr,
+                                            nullptr};
+            const int destinationStride[4] = {width * 4, 0, 0, 0};
+            sws_scale(converter, frame->data, frame->linesize, 0, height, destination, destinationStride);
+            sws_freeContext(converter);
+            frames.push_back({double(frame->best_effort_timestamp) * av_q2d(stream->time_base) - offset, pixels});
+            av_frame_unref(frame);
+        }
+    };
+
+    if (avcodec_parameters_to_context(codec, stream->codecpar) >= 0 && avcodec_open2(codec, decoder, nullptr) >= 0) {
+        while (av_read_frame(input.get(), packet) >= 0) {
+            if (packet->stream_index == video) {
+                avcodec_send_packet(codec, packet);
+                receive();
+            }
+
+            av_packet_unref(packet);
+        }
+
+        avcodec_send_packet(codec, nullptr);
+        receive();
+    }
+
+    av_frame_free(&frame);
+    av_packet_free(&packet);
+    avcodec_free_context(&codec);
+
+    return frames;
+}
+
 } // namespace
 
 class TestMedia : public QObject {
@@ -144,13 +219,13 @@ private:
         return path;
     }
 
-    static AudioExportResult exportAudioOf(const QString &path, std::optional<double> start,
-                                           std::optional<double> end) {
+    static AudioExportResult exportAudioOf(const QString &path, std::optional<double> start, std::optional<double> end,
+                                           std::optional<double> frameTime = std::nullopt) {
         const std::atomic_bool cancel = false;
         const auto ignoreProgress = [](int) {
         };
 
-        return exportAudio({path, start, end}, cancel, ignoreProgress);
+        return exportAudio({path, start, end, frameTime}, cancel, ignoreProgress);
     }
 
 private slots:
@@ -668,6 +743,57 @@ private slots:
         }
     }
 
+    // F-39: without cover art in the video, the frame shown in the window, as JPEG, in the files that can hold it.
+    void addsTheFrameAsThePicture() {
+        const QString source = copyOfSample(QStringLiteral("audio-tracks.mkv"), QStringLiteral("frame"));
+        QVERIFY(QFile::exists(source));
+
+        const AudioExportResult result = exportAudioOf(source, std::nullopt, std::nullopt, 1.0);
+        QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+        QCOMPARE(result.paths.size(), 8);
+
+        // mp3, opus, ogg, flac, m4a, wav, mka, ac3.
+        const std::vector<int> pictures = {1, 1, 1, 1, 1, 0, 1, 0};
+
+        for (qsizetype i = 0; i < result.paths.size(); ++i) {
+            const QString name = QFileInfo(result.paths[i]).fileName();
+            const Summary audio = summarize(result.paths[i]);
+            QVERIFY2(audio.coverArt == pictures[size_t(i)], qPrintable(name));
+
+            if (audio.coverArt > 0) {
+                QVERIFY2(audio.coverCodec == AV_CODEC_ID_MJPEG, qPrintable(name));
+                QVERIFY2(audio.coverWidth == 64 && audio.coverHeight == 36, qPrintable(name));
+            }
+
+            const auto audioStreams = std::count(audio.types.begin(), audio.types.end(), AVMEDIA_TYPE_AUDIO);
+            QVERIFY2(audioStreams == 1, qPrintable(name));
+        }
+    }
+
+    // F-39: cover art of the video is copied as it is.
+    void copiesTheCoverArtOfTheVideo_data() {
+        QTest::addColumn<QString>("name");
+
+        QTest::newRow("mp4") << "cover.mp4";
+        QTest::newRow("mkv") << "cover.mkv";
+    }
+
+    void copiesTheCoverArtOfTheVideo() {
+        QFETCH(QString, name);
+
+        const QString source = copyOfSample(name, QStringLiteral("cover-") + name);
+        QVERIFY(QFile::exists(source));
+        const Summary original = summarize(source);
+        QVERIFY(!original.cover.isEmpty());
+
+        const AudioExportResult result = exportAudioOf(source, std::nullopt, std::nullopt, 1.0);
+        QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+
+        const Summary audio = summarize(result.paths.front());
+        QCOMPARE(audio.coverArt, 1);
+        QCOMPARE(audio.cover, original.cover);
+    }
+
     void cancelledExportLeavesNoFiles() {
         const QString source = copyOfSample(QStringLiteral("sample.mkv"), QStringLiteral("cancelled"));
         QVERIFY(QFile::exists(source));
@@ -761,6 +887,78 @@ private slots:
     void noFramePreviewWithoutAPicture() {
         QVERIFY(FrameGrabber(sample("audio-only.m4a")).grab(1, 320).isNull());
         QVERIFY(FrameGrabber(sample("no-such-file.mkv")).grab(1, 320).isNull());
+    }
+
+    // F-39: any frame, not only a keyframe; a time between two frames gives the earlier one.
+    void grabsTheFrameShownAtATime_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<double>("tolerance");
+
+        QTest::newRow("mp4") << "sample.mp4" << 0.001;
+        QTest::newRow("mkv") << "sample.mkv" << 0.001;
+        QTest::newRow("ts") << "sample.ts" << 0.001;
+        // The times of MPEG-PS are derived and differ after a seek: the frames shown before an open GOP keyframe are
+        // not decoded from it, and the frames after it get other times than when the file is read from the start.
+        QTest::newRow("mpeg-ps") << "sample.mpg" << 3 * frame;
+        QTest::newRow("open gop") << "open-gop.mkv" << 0.001;
+    }
+
+    void grabsTheFrameShownAtATime() {
+        QFETCH(QString, name);
+        QFETCH(double, tolerance);
+
+        const QByteArray file = name.toLatin1();
+        const Summary summary = summarize(sample(file.constData()));
+        const std::vector<double> &frames = summary.frames;
+        FrameGrabber grabber(sample(file.constData()));
+        const std::atomic_bool cancel = false;
+
+        for (const double keyframe : summary.keyframes) {
+            const VideoFrame picture = grabber.grabFrame(keyframe, 1920, cancel);
+            QCOMPARE(picture.width, 64);
+            QCOMPARE(picture.height, 36);
+            QVERIFY2(picture.pixels == grabber.grab(keyframe, 64).pixels, qPrintable(QString::number(keyframe)));
+        }
+
+        // Neighbouring frames of the samples can be the same, so the pictures are compared with all frames decoded
+        // from the start. Around the second keyframe: the last frames before it need the whole group of pictures.
+        const std::vector<DecodedFrame> decoded = decodeAllFrames(sample(file.constData()));
+        QCOMPARE(decoded.size(), frames.size());
+        const auto second = std::find_if(decoded.begin(), decoded.end(), [&summary](const DecodedFrame &each) {
+            return each.time >= summary.keyframes[1] - 0.001;
+        });
+        QVERIFY(second - decoded.begin() >= 3 && decoded.end() - second > 4);
+
+        const auto isFrameAt = [&decoded, tolerance](const QByteArray &pixels, double time) {
+            return std::any_of(decoded.begin(), decoded.end(), [&pixels, time, tolerance](const DecodedFrame &each) {
+                return closeTo(each.time, time, tolerance) && each.pixels == pixels;
+            });
+        };
+
+        for (auto each = second - 3; each != second + 4; ++each) {
+            const QString time = QString::number(each->time);
+            QVERIFY2(isFrameAt(grabber.grabFrame(each->time, 1920, cancel).pixels, each->time), qPrintable(time));
+            QVERIFY2(isFrameAt(grabber.grabFrame(each->time + frame / 2, 1920, cancel).pixels, each->time),
+                     qPrintable(time));
+        }
+
+        // Before the first frame and past the last one.
+        QVERIFY(grabber.grabFrame(-1, 1920, cancel).pixels == decoded.front().pixels);
+        QVERIFY(grabber.grabFrame(summary.duration + 1, 1920, cancel).pixels == decoded.back().pixels);
+    }
+
+    void grabbedFrameFitsTheSizeAndIsTurned() {
+        const std::atomic_bool cancel = false;
+        const VideoFrame smaller = FrameGrabber(sample("sample.mp4")).grabFrame(1, 32, cancel);
+        QCOMPARE(smaller.width, 32);
+        QCOMPARE(smaller.height, 18);
+
+        const VideoFrame turned = FrameGrabber(sample("rotated.mp4")).grabFrame(1, 1920, cancel);
+        QCOMPARE(turned.width, 36);
+        QCOMPARE(turned.height, 64);
+
+        const std::atomic_bool cancelled = true;
+        QVERIFY(FrameGrabber(sample("sample.mp4")).grabFrame(1, 1920, cancelled).isNull());
     }
 
     void pathsWithCyrillicLetters() {

@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QString>
 
+#include <atomic>
 #include <memory>
 
 namespace svc {
@@ -18,8 +19,8 @@ struct VideoFrame {
     }
 };
 
-// Pictures of keyframes for the frame preview over the timeline (F-32). Only the keyframe itself is decoded, so a
-// picture takes little more than a keyframe search. Not thread-safe: one call at a time.
+// Pictures of the video: of keyframes for the frame preview over the timeline (F-32), and of any frame for the
+// picture of an audio export (F-39). Not thread-safe: one call at a time.
 class FrameGrabber {
 public:
     explicit FrameGrabber(const QString &path);
@@ -28,9 +29,15 @@ public:
     FrameGrabber(const FrameGrabber &) = delete;
     FrameGrabber &operator=(const FrameGrabber &) = delete;
 
-    // The last keyframe at or before a time of the player; the first one for a time before it. The picture is turned
-    // as the player shows it and fits a square of the size; null when the file cannot be read or decoded.
+    // The last keyframe at or before a time of the player; the first one for a time before it. Only the keyframe itself
+    // is decoded, so a picture takes little more than a keyframe search. The picture is turned as the player shows it
+    // and fits a square of the size; null when the file cannot be read or decoded.
     VideoFrame grab(double seconds, int size);
+
+    // The frame the player shows at a time: the last one at or before it, the first one for a time before it. The
+    // frames are decoded from the keyframe before it, until the flag is set. The picture is turned as the player shows
+    // it and fits a square of the size, but is not enlarged.
+    VideoFrame grabFrame(double seconds, int size, const std::atomic_bool &cancel);
 
 private:
     struct Private;

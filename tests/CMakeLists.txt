@@ -17,7 +17,7 @@ svc_add_test(tst_markers)
 svc_add_test(tst_naming)
 svc_add_test(tst_misc)
 svc_add_test(tst_media)
-target_link_libraries(tst_media PRIVATE FFmpeg::avformat FFmpeg::avcodec FFmpeg::avutil)
+target_link_libraries(tst_media PRIVATE FFmpeg::avformat FFmpeg::avcodec FFmpeg::avutil FFmpeg::swscale)
 
 # QML has no compile-time checks: a handler of a missing signal or an unknown property only fails when the window
 # loads. qmllint checks the app's QML with the arguments of its simple-video-cutter_qmllint target; any warning fails.

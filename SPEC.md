@@ -136,6 +136,11 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 - **F-38. In the background,** as cutting (F-17, F-18, F-20, F-21): a progress bar and a "Cancel" button are shown,
   the markers are unavailable, and after a cancellation, an error or closing the window no audio file is left. The
   video stays open and the markers stay where they were; the message lists the saved files.
+- **F-39. Picture:** the audio files that can hold a picture (`.m4a`, `.mp3`, `.flac`, `.opus`, `.ogg`, `.mka`) get
+  one. It is the cover art of the video when the video has a JPEG or PNG one, copied as it is; otherwise the frame
+  shown in the window when the export starts, as JPEG, turned as the player shows it, at the size of the video but
+  at most 1920 px on the longer side. Only the picture is encoded; the audio is still copied (P-02). The other
+  formats have no place for a picture, and a frame that cannot be decoded gives no picture.
 
 ### 1.7. Hotkeys
 
@@ -222,4 +227,11 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 - **Audio packets without a duration** (Matroska may store none) get the duration of their frame, or of the packet
   before them, when they are written, in a cut and in an audio export. Without it the MP4 muxer ends the edit list
   before the last packet of a track, and players drop that packet.
+- **Picture of an audio file** (F-39). The frame is decoded by FFmpeg in the background task of the export, from the
+  last keyframe at or before the time up to the frame, and not taken from mpv: a screenshot of the render API would
+  need the render thread of Qt Quick while the window waits for it. The time is that of a keyframe step while the video
+  stays there, as for the markers. In MPEG-PS the frame can be a few frames away: its times are derived and differ
+  after a seek. JPEG comes from the `mjpeg` encoder of `libavcodec`. M4A, MP3 and FLAC get an
+  attached picture stream, Matroska an attachment `cover.jpg` or `cover.png`, Ogg a `METADATA_BLOCK_PICTURE` comment,
+  as the Ogg muxer of FFmpeg takes no picture stream.
 - **Rotation** and other stream side data are copied with the stream parameters.

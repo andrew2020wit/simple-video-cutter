@@ -16,6 +16,9 @@ struct AudioExportRequest {
     // Times of the player. Empty: from the start of the file, up to its end (F-35).
     std::optional<double> start;
     std::optional<double> end;
+    // The time of the frame shown in the window, for the picture of the files when the video has no cover art (F-39).
+    // Empty: no frame.
+    std::optional<double> frameTime;
 };
 
 struct AudioExportResult {

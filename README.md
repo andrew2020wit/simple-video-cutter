@@ -57,6 +57,8 @@ are never overwritten. All video, audio and subtitle tracks and attachments are 
 The audio of `movie.mkv` is `movie-1.m4a`, or `movie-1-track1.m4a`, `movie-1-track2.ac3` and so on when the video has
 several audio tracks. The audio is not re-encoded either: the container suits the codec (AAC → `.m4a`, MP3 → `.mp3`,
 Opus → `.opus`, AC-3 → `.ac3`, FLAC → `.flac`, PCM → `.wav` and so on; Matroska audio, `.mka`, for the rest).
+Files that can hold a picture (`.m4a`, `.mp3`, `.flac`, `.opus`, `.ogg`, `.mka`) get the cover art of the video, or,
+when it has none, the frame shown in the window: pause on the frame you want before the export.
 
 | Key | Action |
 |-----|--------|

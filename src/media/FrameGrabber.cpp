@@ -107,12 +107,16 @@ struct FrameGrabber::Private {
     AVCodecContext *codec = nullptr;
     SwsContext *scaler = nullptr;
     AVPacket *packet = nullptr;
-    // The keyframe to decode.
+    // The keyframe to decode, and the time of the seek before it was read.
     AVPacket *keyframe = nullptr;
+    double keyframeSeekTime = 0;
+    // The picture to scale.
     AVFrame *frame = nullptr;
+    AVFrame *decoded = nullptr;
 
     ~Private() {
         sws_freeContext(scaler);
+        av_frame_free(&decoded);
         av_frame_free(&frame);
         av_packet_free(&keyframe);
         av_packet_free(&packet);
@@ -150,9 +154,11 @@ struct FrameGrabber::Private {
         packet = av_packet_alloc();
         keyframe = av_packet_alloc();
         frame = av_frame_alloc();
+        decoded = av_frame_alloc();
         AVCodecContext *context = decoder ? avcodec_alloc_context3(decoder) : nullptr;
 
-        if (!context || !packet || !keyframe || !frame || avcodec_parameters_to_context(context, stream->codecpar) < 0) {
+        if (!context || !packet || !keyframe || !frame || !decoded ||
+            avcodec_parameters_to_context(context, stream->codecpar) < 0) {
             avcodec_free_context(&context);
 
             return false;
@@ -222,9 +228,93 @@ struct FrameGrabber::Private {
 
             // Nothing before the time: the index point was after it, or it really is before the first keyframe.
             if (before || seekTime < offset) {
+                keyframeSeekTime = seekTime;
+
                 return keyframe->data != nullptr;
             }
         }
+    }
+
+    // Moves the decoded frames into `frame` while they are at or before the time; the first one is taken in any case.
+    // Frames come out in presentation order, so the first one after the time ends the search.
+    bool takeFrames(double target, bool *found) {
+        const AVStream *stream = input->streams[videoStream];
+
+        while (avcodec_receive_frame(codec, decoded) == 0) {
+            const std::int64_t pts = decoded->best_effort_timestamp;
+            const bool isAfter =
+                pts != AV_NOPTS_VALUE && double(pts) * av_q2d(stream->time_base) > target + timeTolerance;
+
+            if (!isAfter || !*found) {
+                av_frame_unref(frame);
+                av_frame_move_ref(frame, decoded);
+                *found = true;
+            }
+
+            av_frame_unref(decoded);
+
+            if (isAfter) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Decodes the frame shown at the time into `frame`. Reading goes again from the seek that has found the keyframe
+    // before the time, with the same keyframes skipped (MPEG-PS gives wrong times just after a seek), and decoding
+    // starts at that keyframe.
+    bool decodeFrame(double seconds, const std::atomic_bool &cancel) {
+        if (!readKeyframe(seconds)) {
+            return false;
+        }
+
+        AVFormatContext *context = input.get();
+        const AVStream *stream = context->streams[videoStream];
+        const std::optional<double> keyframeTime = keyframeSeconds(context, keyframe, stream);
+        const double target = seconds + fileStartSeconds(context);
+
+        if (!keyframeTime || !seekBackward(context, videoStream, keyframeSeekTime)) {
+            return false;
+        }
+
+        int keyframesToSkip = keyframesBeforeTimesSettle(context, keyframeSeekTime);
+        bool started = false;
+        bool found = false;
+        bool done = false;
+        avcodec_flush_buffers(codec);
+        av_frame_unref(frame);
+
+        while (!done && !cancel && av_read_frame(context, packet) >= 0) {
+            const bool isKey = (packet->flags & AV_PKT_FLAG_KEY) != 0;
+
+            if (packet->stream_index == videoStream && !started && isKey) {
+                const std::optional<double> time = keyframeSeconds(context, packet, stream);
+
+                if (time && keyframesToSkip > 0) {
+                    --keyframesToSkip;
+                } else if (time) {
+                    started = std::abs(*time - *keyframeTime) <= timeTolerance;
+                    // The keyframe of the search has been passed: reading has not gone the same way.
+                    done = *time > *keyframeTime + timeTolerance;
+                }
+            }
+
+            // A packet that cannot be decoded is skipped.
+            if (packet->stream_index == videoStream && started) {
+                avcodec_send_packet(codec, packet);
+                done = takeFrames(target, &found);
+            }
+
+            av_packet_unref(packet);
+        }
+
+        // At the end of the file the decoder still has frames.
+        if (started && !done && !cancel && avcodec_send_packet(codec, nullptr) >= 0) {
+            takeFrames(target, &found);
+        }
+
+        return found && !cancel;
     }
 
     // A keyframe needs no other frames: decoding it alone and then draining the decoder gives its picture at once.
@@ -238,7 +328,7 @@ struct FrameGrabber::Private {
         return avcodec_receive_frame(codec, frame) == 0;
     }
 
-    VideoFrame scale(int size) {
+    VideoFrame scale(int size, bool enlarge) {
         if (frame->width <= 0 || frame->height <= 0) {
             return {};
         }
@@ -248,7 +338,8 @@ struct FrameGrabber::Private {
         const double displayWidth = frame->width * pixelAspect;
         const double displayHeight = frame->height;
         // A square stays a square when turned.
-        const double ratio = size / std::max(displayWidth, displayHeight);
+        const double fit = size / std::max(displayWidth, displayHeight);
+        const double ratio = enlarge ? fit : std::min(fit, 1.0);
         const int width = std::max(1, int(std::lround(displayWidth * ratio)));
         const int height = std::max(1, int(std::lround(displayHeight * ratio)));
 
@@ -286,7 +377,18 @@ VideoFrame FrameGrabber::grab(double seconds, int size) {
         return {};
     }
 
-    VideoFrame result = d->scale(size);
+    VideoFrame result = d->scale(size, true);
+    av_frame_unref(d->frame);
+
+    return result;
+}
+
+VideoFrame FrameGrabber::grabFrame(double seconds, int size, const std::atomic_bool &cancel) {
+    if (size <= 0 || !d->open() || !d->decodeFrame(seconds, cancel)) {
+        return {};
+    }
+
+    VideoFrame result = d->scale(size, false);
     av_frame_unref(d->frame);
 
     return result;

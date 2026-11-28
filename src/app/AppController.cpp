@@ -384,9 +384,11 @@ void AppController::exportAudio() {
     // At the first keyframe and at the end of the video the audio goes on to the ends of the file (F-35).
     const bool fromFileStart = svc::sameTime(m_markers.start, m_video.firstKeyframe);
     const bool toFileEnd = svc::sameTime(m_markers.end, m_video.end);
+    // The frame in the window becomes the picture of the files (F-39); after a step it is that of the keyframe.
     const svc::AudioExportRequest request{m_videoPath,
                                           fromFileStart ? std::nullopt : std::optional<double>(m_markers.start),
-                                          toFileEnd ? std::nullopt : std::optional<double>(m_markers.end)};
+                                          toFileEnd ? std::nullopt : std::optional<double>(m_markers.end),
+                                          m_steppedTo.value_or(m_player->position())};
 
     startSaving();
 

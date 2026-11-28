@@ -1,5 +1,6 @@
 qt_add_library(svc_media STATIC
     AudioExporter.cpp AudioExporter.h
+    CoverPicture.cpp CoverPicture.h
     FragmentCutter.cpp FragmentCutter.h
     FrameGrabber.cpp FrameGrabber.h
     KeyframeFinder.cpp KeyframeFinder.h
