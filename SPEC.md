@@ -17,7 +17,7 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 ## 0. Principles and decisions
 
 - **P-01. Purpose.** A minimal desktop application: open a video, mark the start and the end of a fragment, save
-  the fragment to a new file.
+  the fragment to a new file or its audio tracks to audio files.
 - **P-02. No re-encoding.** Streams are copied as they are, so the fragment has the same codecs and the same
   quality as the source, and cutting takes about as long as copying the data.
 - **P-03. Keyframes only.** Both ends of a fragment lie on keyframes of the video stream. Frame-accurate cutting
@@ -115,7 +115,29 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 - **F-27. Time:** the fragment starts at time 0. The end keyframe (F-11) is not included: it is the first frame
   after the fragment.
 
-### 1.6. Hotkeys
+### 1.6. Exporting audio
+
+- **F-34. The "Export audio" button / `A`** saves each audio track of the video to its own audio file, which has no
+  other streams. Unlike "Cut", it works when the fragment is the whole video too. It is disabled when the video has no
+  audio track.
+- **F-35. Range:** the audio of the fragment, between the markers, cut on packet boundaries. When the start marker is
+  on the first keyframe, the audio is taken from the start of the file; when the end marker is at the end of the
+  video, up to the end of the file: in some files the audio starts before the first keyframe. A track that has no
+  audio between the markers gives no file; when no track has any, the export fails with a message.
+- **F-36. Format:** no re-encoding (P-02); the container is chosen by the codec of the track: AAC and ALAC → `.m4a`,
+  MP3 → `.mp3`, MP2 → `.mp2`, AC-3 → `.ac3`, E-AC-3 → `.eac3`, DTS → `.dts`, TrueHD → `.thd`, FLAC → `.flac`,
+  Opus → `.opus`, Vorbis → `.ogg`, PCM → `.wav`, other codecs → Matroska audio, `.mka`. The language and the title
+  of the track and the metadata of the file (title, artist and so on) are copied.
+- **F-37. Names:** in the folder of the video, `<name>-<number>.<extension>`, where `<name>` is that of the video
+  (F-25) and `<extension>` comes from F-36: `movie.mkv` → `movie-1.m4a`. With several audio tracks, the number of
+  the track among the audio tracks of the video, from 1, is added: `movie-1-track1.m4a`, `movie-1-track2.ac3`. The
+  number is the smallest positive integer for which none of these files exists yet; an existing file is never
+  overwritten (F-26).
+- **F-38. In the background,** as cutting (F-17, F-18, F-20, F-21): a progress bar and a "Cancel" button are shown,
+  the markers are unavailable, and after a cancellation, an error or closing the window no audio file is left. The
+  video stays open and the markers stay where they were; the message lists the saved files.
+
+### 1.7. Hotkeys
 
 | Key | Action |
 |-----|--------|
@@ -127,6 +149,7 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 | `O` | Set end |
 | `P` | Play the fragment |
 | `C` | Cut |
+| `A` | Export audio |
 
 - **F-28.** Letter keys also work with a Russian or Ukrainian keyboard layout.
 
@@ -134,7 +157,7 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 
 ## 2. Out of scope
 
-- Re-encoding, conversion to another format, frame-accurate cutting (P-02, P-03).
+- Re-encoding, conversion of a video to another format, frame-accurate cutting (P-02, P-03).
 - Several fragments in one operation, joining fragments, batch processing of files.
 - Choosing another video in a running application (P-10), drag & drop of files.
 - Filters, cropping, rotation and any other change of the picture or sound.
@@ -149,8 +172,8 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
   Player.
 - **UI:** Qt 6 / QML, presentation logic only in QML/JavaScript.
 - **Playback:** libmpv through its render API in Qt Quick.
-- **Cutting, keyframe search and frame previews:** FFmpeg libraries (`libavformat`, `libavcodec`, `libavutil`,
-  `libswscale`), used in-process; the `ffmpeg` command line tool is not needed.
+- **Cutting, audio export, keyframe search and frame previews:** FFmpeg libraries (`libavformat`, `libavcodec`,
+  `libavutil`, `libswscale`), used in-process; the `ffmpeg` command line tool is not needed.
 - **Build:** CMake with presets; on Windows the prebuilt libmpv and FFmpeg are fetched by a script, on Linux and
   macOS they come from system packages.
 - **Tests:** Qt Test.
@@ -191,4 +214,12 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 - **Open GOP.** Frames that follow the start keyframe in decoding order but precede it in display order refer to
   the previous group of pictures, so they are dropped.
 - **Audio** is cut on packet boundaries, so it may start or end a few tens of milliseconds away from the video.
+- **Audio export** (F-34 – F-38) is a remux as cutting, with an output file for each audio track. Whether the
+  container of F-36 accepts the codec is checked with `avformat_query_codec`; one that does not goes to Matroska. AAC
+  from MPEG-TS has ADTS headers, which the MP4 muxer removes itself (`aac_adtstoasc`). Audio can be stored ahead of
+  the video, so reading starts at the last keyframe at least 5 s before the start of the fragment; after that seek
+  the other streams are discarded (`AVDISCARD_ALL`), and the MP4 demuxer does not even read them.
+- **Audio packets without a duration** (Matroska may store none) get the duration of their frame, or of the packet
+  before them, when they are written, in a cut and in an audio export. Without it the MP4 muxer ends the edit list
+  before the last packet of a track, and players drop that packet.
 - **Rotation** and other stream side data are copied with the stream parameters.

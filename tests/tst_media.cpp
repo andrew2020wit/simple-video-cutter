@@ -1,3 +1,4 @@
+#include "AudioExporter.h"
 #include "FragmentCutter.h"
 #include "FrameGrabber.h"
 #include "KeyframeFinder.h"
@@ -11,6 +12,7 @@ extern "C" {
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -39,6 +41,11 @@ struct Summary {
     std::vector<double> frames;
     double firstAudio = -1;
     double lastAudio = -1;
+    int audioPackets = 0;
+    // Of all audio streams, in the order of reading.
+    std::vector<double> audioTimes;
+    // Of the packets of each stream.
+    std::vector<qint64> bytes;
     int subtitlePackets = 0;
     int coverArt = 0;
     double duration = 0;
@@ -70,10 +77,12 @@ Summary summarize(const QString &path) {
     }
 
     AVPacket *packet = av_packet_alloc();
+    summary.bytes.assign(input->nb_streams, 0);
 
     while (av_read_frame(input.get(), packet) >= 0) {
         const AVStream *stream = input->streams[packet->stream_index];
         const double time = packetSeconds(packet, stream).value_or(0) - offset;
+        summary.bytes[size_t(packet->stream_index)] += packet->size;
 
         if (packet->stream_index == video) {
             summary.frames.push_back(time);
@@ -82,11 +91,13 @@ Summary summarize(const QString &path) {
                 summary.keyframes.push_back(time);
             }
         } else if (stream->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
-            if (summary.firstAudio < 0) {
+            if (summary.audioPackets == 0) {
                 summary.firstAudio = time;
             }
 
             summary.lastAudio = time;
+            ++summary.audioPackets;
+            summary.audioTimes.push_back(time);
         } else if (stream->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE) {
             ++summary.subtitlePackets;
         }
@@ -120,6 +131,26 @@ private:
         };
 
         return cutFragment({sample(name), target, start, end}, cancel, ignoreProgress);
+    }
+
+    // A copy of a sample in a folder of its own: the audio files of an export go next to the video.
+    QString copyOfSample(const QString &name, const QString &folderName) {
+        const QString path = m_folder.filePath(folderName + u'/' + name);
+
+        if (QDir(m_folder.path()).mkpath(folderName)) {
+            QFile::copy(sample(name.toLatin1().constData()), path);
+        }
+
+        return path;
+    }
+
+    static AudioExportResult exportAudioOf(const QString &path, std::optional<double> start,
+                                           std::optional<double> end) {
+        const std::atomic_bool cancel = false;
+        const auto ignoreProgress = [](int) {
+        };
+
+        return exportAudio({path, start, end}, cancel, ignoreProgress);
     }
 
 private slots:
@@ -500,6 +531,163 @@ private slots:
         QVERIFY(!values.empty());
         QVERIFY(std::is_sorted(values.begin(), values.end()));
         QVERIFY(values.back() > 90);
+    }
+
+    void countsAudioTracks_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<int>("count");
+
+        QTest::newRow("one") << "sample.mp4" << 1;
+        QTest::newRow("two") << "sample.mkv" << 2;
+        QTest::newRow("eight") << "audio-tracks.mkv" << 8;
+    }
+
+    void countsAudioTracks() {
+        QFETCH(QString, name);
+        QFETCH(int, count);
+
+        QString error;
+        const auto finder = KeyframeFinder::open(sample(name.toLatin1().constData()), &error);
+        QVERIFY2(finder, qPrintable(error));
+        QCOMPARE(finder->audioTrackCount(), count);
+    }
+
+    // F-34, F-37: a file for each audio track, with only that track and its language.
+    void exportsEachAudioTrack() {
+        const QString source = copyOfSample(QStringLiteral("sample.mkv"), QStringLiteral("tracks"));
+        QVERIFY(QFile::exists(source));
+        const QDir folder = QFileInfo(source).dir();
+        const Summary original = summarize(source);
+
+        AudioExportResult result = exportAudioOf(source, std::nullopt, std::nullopt);
+        QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+        QCOMPARE(result.paths, (QStringList{folder.filePath(QStringLiteral("sample-1-track1.m4a")),
+                                            folder.filePath(QStringLiteral("sample-1-track2.m4a"))}));
+
+        const QStringList languages = {QStringLiteral("eng"), QStringLiteral("ukr")};
+
+        for (qsizetype i = 0; i < result.paths.size(); ++i) {
+            const Summary audio = summarize(result.paths[i]);
+            QVERIFY(audio.types == std::vector<AVMediaType>{AVMEDIA_TYPE_AUDIO});
+            QVERIFY(audio.codecs == std::vector<AVCodecID>{AV_CODEC_ID_AAC});
+            QCOMPARE(audio.languages.front(), languages[i]);
+            QCOMPARE(audio.audioPackets * 2, original.audioPackets);
+        }
+
+        result = exportAudioOf(source, std::nullopt, std::nullopt);
+        QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+        QCOMPARE(result.paths.front(), folder.filePath(QStringLiteral("sample-2-track1.m4a")));
+    }
+
+    // F-35: the audio packets between the markers.
+    void exportsTheAudioOfAFragment_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("audioName");
+
+        QTest::newRow("mp4") << "sample.mp4" << "sample-1.m4a";
+        QTest::newRow("ts") << "sample.ts" << "sample-1.m4a";
+        QTest::newRow("mpeg-ps") << "sample.mpg" << "sample-1.mp2";
+        QTest::newRow("open gop") << "open-gop.mkv" << "open-gop-1.m4a";
+    }
+
+    void exportsTheAudioOfAFragment() {
+        QFETCH(QString, name);
+        QFETCH(QString, audioName);
+
+        const QString source = copyOfSample(name, QStringLiteral("fragment-") + name);
+        QVERIFY(QFile::exists(source));
+        const Summary original = summarize(source);
+        const double start = original.keyframes[1];
+        const double end = original.keyframes[2];
+
+        const AudioExportResult result = exportAudioOf(source, start, end);
+        QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+        QCOMPARE(result.paths, QStringList{QFileInfo(source).dir().filePath(audioName)});
+
+        const auto isInside = [start, end](double time) {
+            return time >= start - 0.0005 && time < end - 0.0005;
+        };
+        const auto expected = std::count_if(original.audioTimes.begin(), original.audioTimes.end(), isInside);
+        const Summary audio = summarize(result.paths.front());
+        QVERIFY(audio.types == std::vector<AVMediaType>{AVMEDIA_TYPE_AUDIO});
+        QCOMPARE(audio.audioPackets, int(expected));
+        QVERIFY2(closeTo(audio.lastAudio - audio.firstAudio, end - start, 0.1),
+                 qPrintable(QString::number(audio.lastAudio - audio.firstAudio)));
+    }
+
+    // F-35: without a start or an end, from the start of the file up to its end; in MPEG-TS the audio starts before
+    // the first keyframe.
+    void exportsWholeTracks_data() {
+        QTest::addColumn<QString>("name");
+
+        QTest::newRow("mp4") << "sample.mp4";
+        QTest::newRow("ts") << "sample.ts";
+        QTest::newRow("mpeg-ps") << "sample.mpg";
+        QTest::newRow("open gop") << "open-gop.mkv";
+    }
+
+    void exportsWholeTracks() {
+        QFETCH(QString, name);
+
+        const QString source = copyOfSample(name, QStringLiteral("whole-") + name);
+        QVERIFY(QFile::exists(source));
+        const Summary original = summarize(source);
+
+        const AudioExportResult result = exportAudioOf(source, std::nullopt, std::nullopt);
+        QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+
+        const Summary audio = summarize(result.paths.front());
+        QCOMPARE(audio.audioPackets, original.audioPackets);
+        QVERIFY(closeTo(audio.lastAudio - audio.firstAudio, original.lastAudio - original.firstAudio, 0.001));
+    }
+
+    // F-36: the container is chosen by the codec, Matroska takes what the usual one does not.
+    void exportsEachCodecToItsContainer() {
+        const QString source = copyOfSample(QStringLiteral("audio-tracks.mkv"), QStringLiteral("codecs"));
+        QVERIFY(QFile::exists(source));
+
+        const Summary original = summarize(source);
+        const AudioExportResult result = exportAudioOf(source, std::nullopt, std::nullopt);
+        QVERIFY2(result.outcome == CutOutcome::Done, qPrintable(result.error));
+
+        const QStringList extensions = {"mp3", "opus", "ogg", "flac", "m4a", "wav", "mka", "ac3"};
+        const std::vector<AVCodecID> codecs = {AV_CODEC_ID_MP3,       AV_CODEC_ID_OPUS,      AV_CODEC_ID_VORBIS,
+                                               AV_CODEC_ID_FLAC,      AV_CODEC_ID_ALAC,      AV_CODEC_ID_PCM_S16LE,
+                                               AV_CODEC_ID_PCM_S16BE, AV_CODEC_ID_AC3};
+        QCOMPARE(result.paths.size(), extensions.size());
+
+        for (qsizetype i = 0; i < extensions.size(); ++i) {
+            const QString name = QStringLiteral("audio-tracks-1-track%1.%2").arg(i + 1).arg(extensions[i]);
+            QCOMPARE(QFileInfo(result.paths[i]).fileName(), name);
+
+            const Summary audio = summarize(result.paths[i]);
+            QVERIFY2(audio.types == std::vector<AVMediaType>{AVMEDIA_TYPE_AUDIO}, qPrintable(name));
+            QVERIFY2(audio.codecs == std::vector<AVCodecID>{codecs[size_t(i)]}, qPrintable(name));
+            // The whole track: WAV has packets of its own size, and some codecs have long frames (ALAC: 0.5 s here).
+            QCOMPARE(audio.bytes.front(), original.bytes[size_t(i) + 1]);
+        }
+    }
+
+    void cancelledExportLeavesNoFiles() {
+        const QString source = copyOfSample(QStringLiteral("sample.mkv"), QStringLiteral("cancelled"));
+        QVERIFY(QFile::exists(source));
+        std::atomic_bool cancel = false;
+        const auto cancelOnProgress = [&cancel](int) {
+            cancel = true;
+        };
+
+        const AudioExportResult result = exportAudio({source, std::nullopt, std::nullopt}, cancel, cancelOnProgress);
+        QVERIFY(result.outcome == CutOutcome::Cancelled);
+        QVERIFY(result.paths.isEmpty());
+        QCOMPARE(QFileInfo(source).dir().entryList(QDir::Files), QStringList{QStringLiteral("sample.mkv")});
+    }
+
+    void exportOfAnUnreadableFileFails() {
+        const AudioExportResult result =
+            exportAudioOf(m_folder.filePath(QStringLiteral("no-such-file.mkv")), std::nullopt, std::nullopt);
+
+        QVERIFY(result.outcome == CutOutcome::Failed);
+        QVERIFY(!result.error.isEmpty());
     }
 
     // F-32: the picture for a time is that of the last keyframe at or before it.

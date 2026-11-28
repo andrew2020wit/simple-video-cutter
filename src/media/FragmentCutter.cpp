@@ -2,17 +2,15 @@
 
 #include "Markers.h"
 #include "MediaInput.h"
+#include "MediaOutput.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
-#include <libavformat/avio.h>
-#include <libavutil/mathematics.h>
 #include <libavutil/mem.h>
 }
 
 #include <QByteArrayList>
-#include <QFile>
 #include <QObject>
 
 #include <algorithm>
@@ -27,10 +25,6 @@ namespace {
 
 // Other streams may be stored a little behind the video: reading goes on this far past the end of the fragment.
 constexpr double readAhead = 5;
-
-int interruptCallback(void *opaque) {
-    return static_cast<const std::atomic_bool *>(opaque)->load() ? 1 : 0;
-}
 
 // The name of a demuxer is a list ("mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm") and a muxer has one name. The extension
 // selects the right one in the list; it decides nothing when it does not belong to the detected format.
@@ -94,77 +88,10 @@ bool makeAttachment(const AVStream *cover, AVStream *to) {
     return true;
 }
 
-// Creates an empty file next to the target for the data of a cut and returns its path, empty on an error. A file with
-// that name can already exist: it may be someone else's, so it is left alone and the next free name is taken (F-26).
-QString createTemporaryFile(const QString &targetPath, QString *error) {
-    for (int number = 1;; ++number) {
-        const QString suffix = number == 1 ? QStringLiteral(".part") : QStringLiteral(".%1.part").arg(number);
-        QFile file(targetPath + suffix);
-
-        if (file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-            return file.fileName();
-        }
-
-        if (!file.exists()) {
-            *error = file.errorString();
-
-            return {};
-        }
-    }
-}
-
-// The output file of a cut. Its temporary file is removed unless the cut has finished.
-struct Output {
-    QString temporaryPath;
-    AVFormatContext *context = nullptr;
-    bool finished = false;
-
-    ~Output() {
-        if (context) {
-            if (context->pb) {
-                avio_closep(&context->pb);
-            }
-
-            avformat_free_context(context);
-        }
-
-        if (!finished && !temporaryPath.isEmpty()) {
-            QFile::remove(temporaryPath);
-        }
-    }
-};
-
-void copyCodecTag(const AVStream *from, AVStream *to, const AVFormatContext *output) {
-    const unsigned int tag = from->codecpar->codec_tag;
-    const AVCodecID codecId = from->codecpar->codec_id;
-    unsigned int tagOfCodec = 0;
-
-    // A tag the muxer knows for another codec, or does not accept for this one, is left for the muxer to choose.
-    const bool isAccepted = !output->oformat->codec_tag ||
-                            av_codec_get_id(output->oformat->codec_tag, tag) == codecId ||
-                            !av_codec_get_tag2(output->oformat->codec_tag, codecId, &tagOfCodec);
-
-    to->codecpar->codec_tag = isAccepted ? tag : 0;
-}
-
-// Since FFmpeg 6.1 side data, such as rotation, is a part of the codec parameters.
-void copySideData([[maybe_unused]] const AVStream *from, [[maybe_unused]] AVStream *to) {
-#if LIBAVCODEC_VERSION_INT < AV_VERSION_INT(60, 20, 0)
-    for (int i = 0; i < from->nb_side_data; ++i) {
-        const AVPacketSideData &sideData = from->side_data[i];
-        uint8_t *copy = av_stream_new_side_data(to, sideData.type, sideData.size);
-
-        if (copy) {
-            std::memcpy(copy, sideData.data, sideData.size);
-        }
-    }
-#endif
-}
-
 class Cutter {
 public:
     Cutter(const CutRequest &request, const std::atomic_bool &cancel, const std::function<void(int)> &progress)
-        : m_request(request), m_cancel(cancel), m_progress(progress) {
+        : m_request(request), m_cancel(cancel), m_progress(progress), m_output(request.targetPath, cancel) {
     }
 
     CutResult run() {
@@ -197,12 +124,12 @@ public:
             return result;
         }
 
-        if (!seekToKeyframeBefore(m_input.get(), m_videoStream, m_start)) {
-            return stopped(QObject::tr("Cannot seek in the video."));
+        if (const CutResult result = writeCoverArt(); result.outcome != CutOutcome::Done) {
+            return result;
         }
 
-        if (const CutResult result = writeHeaderAndCoverArt(); result.outcome != CutOutcome::Done) {
-            return result;
+        if (!seekToKeyframeBefore(m_input.get(), m_videoStream, m_start)) {
+            return stopped(QObject::tr("Cannot seek in the video."));
         }
 
         if (const CutResult result = copyPackets(); result.outcome != CutOutcome::Done) {
@@ -234,18 +161,11 @@ private:
                                .arg(QString::fromLatin1(m_input->iformat->name)));
         }
 
-        // The muxer gets the name of the target and not of the temporary file: the extension can matter to it, as MPEG-TS
-        // writes the packets of M2TS for ".m2ts".
-        int result = avformat_alloc_output_context2(&m_output.context, nullptr, muxer.constData(),
-                                                    m_request.targetPath.toUtf8().constData());
-
-        if (result < 0) {
-            return stopped(QObject::tr("Cannot create the file: %1").arg(ffmpegError(result)));
+        if (const QString error = m_output.create(muxer.constData()); !error.isEmpty()) {
+            return stopped(error);
         }
 
-        AVFormatContext *output = m_output.context;
-        output->interrupt_callback.callback = interruptCallback;
-        output->interrupt_callback.opaque = const_cast<std::atomic_bool *>(&m_cancel);
+        AVFormatContext *output = m_output.context();
         av_dict_copy(&output->metadata, m_input->metadata, 0);
         m_streamMap.assign(m_input->nb_streams, -1);
 
@@ -256,63 +176,31 @@ private:
                 continue;
             }
 
-            AVStream *to = avformat_new_stream(output, nullptr);
+            AVStream *to = m_output.addStream(from);
 
-            if (!to) {
+            if (!to || (isCoverArt(from) && isMatroska(output) && !makeAttachment(from, to))) {
                 return stopped(ffmpegError(AVERROR(ENOMEM)));
             }
 
-            result = avcodec_parameters_copy(to->codecpar, from->codecpar);
-
-            if (result < 0) {
-                return stopped(ffmpegError(result));
-            }
-
-            if (isCoverArt(from) && isMatroska(output) && !makeAttachment(from, to)) {
-                return stopped(ffmpegError(AVERROR(ENOMEM)));
-            }
-
-            copyCodecTag(from, to, output);
-            copySideData(from, to);
-            to->time_base = from->time_base;
-            to->avg_frame_rate = from->avg_frame_rate;
-            to->r_frame_rate = from->r_frame_rate;
-            to->sample_aspect_ratio = from->sample_aspect_ratio;
-            to->disposition = from->disposition;
-            av_dict_copy(&to->metadata, from->metadata, 0);
             m_streamMap[i] = to->index;
         }
 
-        QString error;
-        m_output.temporaryPath = createTemporaryFile(m_request.targetPath, &error);
-
-        if (m_output.temporaryPath.isEmpty()) {
-            return stopped(QObject::tr("Cannot create the file: %1").arg(error));
-        }
-
-        result = avio_open2(&output->pb, m_output.temporaryPath.toUtf8().constData(), AVIO_FLAG_WRITE,
-                            &output->interrupt_callback, nullptr);
-
-        if (result < 0) {
-            return stopped(QObject::tr("Cannot create the file: %1").arg(ffmpegError(result)));
+        if (const QString error = m_output.open(); !error.isEmpty()) {
+            return stopped(error);
         }
 
         return {CutOutcome::Done, {}};
     }
 
-    CutResult writeHeaderAndCoverArt() {
-        int result = avformat_write_header(m_output.context, nullptr);
+    // Cover art comes with the first packets of a file, and seeking skips them.
+    CutResult writeCoverArt() {
+        AVFormatContext *output = m_output.context();
 
-        if (result < 0) {
-            return stopped(QObject::tr("Cannot write the file: %1").arg(ffmpegError(result)));
-        }
-
-        // Cover art comes with the first packets of a file, and seeking has skipped them.
         for (unsigned int i = 0; i < m_input->nb_streams; ++i) {
             const AVStream *from = m_input->streams[i];
 
             if (m_streamMap[i] < 0 || !isCoverArt(from) || !from->attached_pic.data ||
-                m_output.context->streams[m_streamMap[i]]->codecpar->codec_type != AVMEDIA_TYPE_VIDEO) {
+                output->streams[m_streamMap[i]]->codecpar->codec_type != AVMEDIA_TYPE_VIDEO) {
                 continue;
             }
 
@@ -323,7 +211,7 @@ private:
             }
 
             picture->stream_index = m_streamMap[i];
-            result = av_interleaved_write_frame(m_output.context, picture);
+            const int result = av_interleaved_write_frame(output, picture);
             av_packet_free(&picture);
 
             if (result < 0) {
@@ -362,59 +250,6 @@ private:
         return state.started && !state.finished && (!time || *time >= m_start - timeTolerance);
     }
 
-    // A muxer refuses a decoding time that goes back, and some files have them: FFmpeg derives the time of packets
-    // without one (MPEG-PS), and streams get glitches. Such a packet gets the nearest allowed time. The first packets
-    // of an MPEG-PS file can have no times at all after a seek back to its start, and a muxer does not accept that
-    // either; with a presentation time it finds the decoding time itself.
-    void keepDecodingTimesGrowing(AVPacket *packet, const AVStream *to) {
-        std::int64_t &last = m_lastDecodingTimes[to->index];
-
-        if (packet->dts == AV_NOPTS_VALUE) {
-            if (packet->pts != AV_NOPTS_VALUE) {
-                return;
-            }
-
-            packet->dts = last == AV_NOPTS_VALUE ? 0 : last + std::max<std::int64_t>(packet->duration, 1);
-            packet->pts = packet->dts;
-        } else if (last != AV_NOPTS_VALUE) {
-            const bool mayRepeat = (m_output.context->oformat->flags & AVFMT_TS_NONSTRICT) != 0 ||
-                                   to->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE;
-            packet->dts = std::max(packet->dts, last + (mayRepeat ? 0 : 1));
-        }
-
-        if (packet->pts != AV_NOPTS_VALUE) {
-            packet->pts = std::max(packet->pts, packet->dts);
-        }
-
-        last = packet->dts;
-    }
-
-    CutResult writePacket(AVPacket *packet, const AVStream *from) {
-        const AVStream *to = m_output.context->streams[m_streamMap[from->index]];
-        const std::int64_t shift = av_rescale_q(m_startInMicroseconds, AV_TIME_BASE_Q, from->time_base);
-
-        if (packet->pts != AV_NOPTS_VALUE) {
-            packet->pts -= shift;
-        }
-
-        if (packet->dts != AV_NOPTS_VALUE) {
-            packet->dts -= shift;
-        }
-
-        av_packet_rescale_ts(packet, from->time_base, to->time_base);
-        keepDecodingTimesGrowing(packet, to);
-        packet->stream_index = to->index;
-        packet->pos = -1;
-
-        const int result = av_interleaved_write_frame(m_output.context, packet);
-
-        if (result < 0) {
-            return stopped(QObject::tr("Cannot write the file: %1").arg(ffmpegError(result)));
-        }
-
-        return {CutOutcome::Done, {}};
-    }
-
     void reportProgress(double time) {
         const double length = m_lastSecond - m_start;
 
@@ -436,7 +271,6 @@ private:
         });
         AVPacket *packet = packetHolder.get();
         m_videoStates.assign(m_input->nb_streams, {});
-        m_lastDecodingTimes.assign(m_output.context->nb_streams, AV_NOPTS_VALUE);
 
         while (!m_cancel) {
             const int result = av_read_frame(m_input.get(), packet);
@@ -462,9 +296,11 @@ private:
 
             if (isInFragment(packet, from, time)) {
                 const bool isMainVideo = packet->stream_index == m_videoStream;
+                const QString error =
+                    m_output.write(packet, from, m_streamMap[packet->stream_index], m_startInMicroseconds);
 
-                if (const CutResult written = writePacket(packet, from); written.outcome != CutOutcome::Done) {
-                    return written;
+                if (!error.isEmpty()) {
+                    return stopped(error);
                 }
 
                 m_hasVideo = m_hasVideo || isMainVideo;
@@ -493,21 +329,15 @@ private:
     }
 
     CutResult finish() {
-        int result = av_write_trailer(m_output.context);
+        QString error = m_output.close();
 
-        if (result >= 0) {
-            result = avio_closep(&m_output.context->pb);
+        if (error.isEmpty()) {
+            error = m_output.rename();
         }
 
-        if (result < 0) {
-            return stopped(QObject::tr("Cannot write the file: %1").arg(ffmpegError(result)));
+        if (!error.isEmpty()) {
+            return stopped(error);
         }
-
-        if (!QFile::rename(m_output.temporaryPath, m_request.targetPath)) {
-            return stopped(QObject::tr("Cannot rename %1.").arg(m_output.temporaryPath));
-        }
-
-        m_output.finished = true;
 
         return {CutOutcome::Done, {}};
     }
@@ -517,11 +347,9 @@ private:
     const std::function<void(int)> &m_progress;
     InputContext m_input;
     // Declared after the input: nothing of it refers to the input, but it must be closed first when a cut stops.
-    Output m_output;
+    OutputFile m_output;
     std::vector<int> m_streamMap;
     std::vector<VideoState> m_videoStates;
-    // By output stream.
-    std::vector<std::int64_t> m_lastDecodingTimes;
     int m_videoStream = -1;
     bool m_hasVideo = false;
     // On the time line of the packets.

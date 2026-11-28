@@ -17,7 +17,7 @@ re-encoding. `SPEC.md` is the reference for its behaviour.
 
 - `src/core` — static library `svc_core`, Qt Core only: marker rules, fragment file names, time format, keyboard
   layouts. Testable logic without FFmpeg lives here.
-- `src/media` — `svc_media`: `KeyframeFinder` and `cutFragment` on the FFmpeg libraries.
+- `src/media` — `svc_media`: `KeyframeFinder`, `cutFragment` and `exportAudio` on the FFmpeg libraries.
 - `src/app` — the executable: `MpvObject` (libmpv render API in Qt Quick), `AppController` (QML singleton `App`), QML
   in `src/app/qml`. QML/JavaScript holds presentation logic only.
 - `tests` — Qt Test unit tests (one executable per area); sample videos in `tests/data`, made by

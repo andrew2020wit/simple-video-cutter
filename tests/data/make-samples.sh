@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Regenerates the sample videos of the tests. Needs an ffmpeg with libx264 and AAC; the samples are committed, so
-# this is needed only to change them.
+# Regenerates the sample videos of the tests. Needs an ffmpeg with libx264, AAC, libmp3lame, libopus and libvorbis;
+# the samples are committed, so this is needed only to change them.
 #
-# Every sample is 6 s long at 25 fps, with B-frames and a keyframe every 2 s: at 0, 2 and 4 s.
+# Every sample but audio-tracks.mkv is 6 s long at 25 fps, with B-frames and a keyframe every 2 s: at 0, 2 and 4 s.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -44,3 +44,13 @@ ffmpeg -y -v error -display_rotation:v:0 90 -i sample.mp4 -c copy rotated.mp4
 
 # No video stream.
 ffmpeg -y -v error "${audio[@]}" -c:a aac -b:a 24k audio-only.m4a
+
+# The audio export (F-36): a track of each codec that has a container of its own, and big-endian PCM, which goes to
+# Matroska. Only 2 s long and with low sample rates, so that the PCM tracks stay small.
+ffmpeg -y -v error -f lavfi -i testsrc2=size=64x36:rate=25:duration=2 \
+    -f lavfi -i sine=frequency=440:sample_rate=8000:duration=2 \
+    -f lavfi -i sine=frequency=440:sample_rate=48000:duration=2 \
+    -map 0:v -map 1:a -map 1:a -map 1:a -map 1:a -map 1:a -map 1:a -map 1:a -map 2:a \
+    -c:v libx264 -preset veryfast -crf 40 -g 50 -bf 2 \
+    -c:a:0 libmp3lame -b:a:0 8k -c:a:1 libopus -b:a:1 6k -c:a:2 libvorbis -q:a:2 0 -c:a:3 flac -c:a:4 alac \
+    -c:a:5 pcm_s16le -c:a:6 pcm_s16be -c:a:7 ac3 -b:a:7 32k audio-tracks.mkv

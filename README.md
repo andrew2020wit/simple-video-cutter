@@ -1,8 +1,8 @@
 # Simple Video Cutter
 
-A minimal desktop application that cuts a fragment out of a video. Streams are copied without re-encoding, so the
-fragment has the same codecs and quality as the source and cutting takes about as long as copying the data. The
-price is that both ends of a fragment lie on keyframes.
+A minimal desktop application that cuts a fragment out of a video or saves its audio tracks to audio files. Streams
+are copied without re-encoding, so the fragment has the same codecs and quality as the source and cutting takes about
+as long as copying the data. The price is that both ends of a fragment lie on keyframes.
 
 It is free software built only on open source technologies and libraries. Target platforms: Windows, Linux and
 macOS.
@@ -48,9 +48,15 @@ certificate, so the first start shows a warning of the operating system.
    next to the buttons.
 4. `P` ("Play fragment") plays the part between the markers.
 5. `C` ("Cut") saves the fragment next to the source and opens it in the application.
+6. `A` ("Export audio") saves each audio track of the fragment to its own audio file next to the source, without the
+   video. With the markers at the start and the end of the video, the whole tracks are saved.
 
 A fragment of `movie.mkv` is `movie-1.mkv`; the number is the smallest one that is still free, and existing files
 are never overwritten. All video, audio and subtitle tracks and attachments are copied; chapters are not.
+
+The audio of `movie.mkv` is `movie-1.m4a`, or `movie-1-track1.m4a`, `movie-1-track2.ac3` and so on when the video has
+several audio tracks. The audio is not re-encoded either: the container suits the codec (AAC → `.m4a`, MP3 → `.mp3`,
+Opus → `.opus`, AC-3 → `.ac3`, FLAC → `.flac`, PCM → `.wav` and so on; Matroska audio, `.mka`, for the rest).
 
 | Key | Action |
 |-----|--------|
@@ -61,13 +67,14 @@ are never overwritten. All video, audio and subtitle tracks and attachments are 
 | `I` / `O` | Set start / end |
 | `P` | Play the fragment |
 | `C` | Cut |
+| `A` | Export audio |
 
 Letter keys also work with a Russian or Ukrainian keyboard layout.
 
 ## Technologies
 
 C++20, [Qt 6](https://www.qt.io/) / QML, [libmpv](https://mpv.io/) for playback and the
-[FFmpeg](https://ffmpeg.org/) libraries for finding keyframes, frame previews and cutting.
+[FFmpeg](https://ffmpeg.org/) libraries for finding keyframes, frame previews, cutting and exporting audio.
 
 ## Build
 

@@ -9,7 +9,7 @@ import SimpleVideoCutter
 ApplicationWindow {
     id: window
 
-    readonly property bool editable: App.ready && !App.cutting
+    readonly property bool editable: App.ready && !App.saving
 
     function handleKey(event) {
         if ((event.modifiers & ~Qt.KeypadModifier) !== Qt.NoModifier) {
@@ -58,6 +58,9 @@ ApplicationWindow {
             case Qt.Key_C:
                 App.cut()
                 break
+            case Qt.Key_A:
+                App.exportAudio()
+                break
             default:
                 return
             }
@@ -68,7 +71,8 @@ ApplicationWindow {
 
     width: 1000
     height: 680
-    minimumWidth: 720
+    // The row of buttons and times fits, with hours in the times.
+    minimumWidth: 820
     minimumHeight: 420
     visible: true
     // F-33. The file name goes in last: it can contain "%2" and the like.
@@ -243,6 +247,14 @@ ApplicationWindow {
                         onClicked: App.cut()
                     }
 
+                    Button {
+                        text: qsTr("Export audio")
+                        enabled: App.canExportAudio
+                        focusPolicy: Qt.NoFocus
+
+                        onClicked: App.exportAudio()
+                    }
+
                     Item {
                         Layout.preferredWidth: 8
                     }
@@ -280,23 +292,23 @@ ApplicationWindow {
 
                     ProgressBar {
                         Layout.fillWidth: true
-                        visible: App.cutting
+                        visible: App.saving
                         from: 0
                         to: 100
-                        value: App.cutProgress
+                        value: App.saveProgress
                     }
 
                     Button {
-                        visible: App.cutting
+                        visible: App.saving
                         text: qsTr("Cancel")
                         focusPolicy: Qt.NoFocus
 
-                        onClicked: App.cancelCut()
+                        onClicked: App.cancelSaving()
                     }
 
                     Label {
                         Layout.fillWidth: true
-                        visible: !App.cutting
+                        visible: !App.saving
                         text: App.message
                         color: App.messageIsError ? "#b3261e" : palette.windowText
                         elide: Text.ElideMiddle

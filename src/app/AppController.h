@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AudioExporter.h"
 #include "FragmentCutter.h"
 #include "KeyframeFinder.h"
 #include "Markers.h"
@@ -14,12 +15,13 @@
 
 #include <atomic>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
 
-// The application state for QML: the open video, the markers and the cut. Keyframes are searched in the background
-// one request at a time, so that seeking through a slow disk does not stop the window.
+// The application state for QML: the open video, the markers, the cut and the audio export. Keyframes are searched in
+// the background one request at a time, so that seeking through a slow disk does not stop the window.
 class AppController : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(App)
@@ -31,9 +33,11 @@ class AppController : public QObject {
     Q_PROPERTY(double startMarker READ startMarker NOTIFY markersChanged)
     Q_PROPERTY(double endMarker READ endMarker NOTIFY markersChanged)
     Q_PROPERTY(QList<double> keyframes READ keyframes NOTIFY keyframesChanged)
-    Q_PROPERTY(bool canCut READ canCut NOTIFY canCutChanged)
-    Q_PROPERTY(bool cutting READ cutting NOTIFY cuttingChanged)
-    Q_PROPERTY(int cutProgress READ cutProgress NOTIFY cutProgressChanged)
+    Q_PROPERTY(bool canCut READ canCut NOTIFY canSaveChanged)
+    Q_PROPERTY(bool canExportAudio READ canExportAudio NOTIFY canSaveChanged)
+    // A cut or an audio export is running.
+    Q_PROPERTY(bool saving READ saving NOTIFY savingChanged)
+    Q_PROPERTY(int saveProgress READ saveProgress NOTIFY saveProgressChanged)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
     Q_PROPERTY(bool messageIsError READ messageIsError NOTIFY messageChanged)
 
@@ -51,8 +55,9 @@ public:
     double endMarker() const;
     QList<double> keyframes() const;
     bool canCut() const;
-    bool cutting() const;
-    int cutProgress() const;
+    bool canExportAudio() const;
+    bool saving() const;
+    int saveProgress() const;
     QString message() const;
     bool messageIsError() const;
 
@@ -68,7 +73,8 @@ public:
     Q_INVOKABLE void setEnd();
     Q_INVOKABLE void playFragment();
     Q_INVOKABLE void cut();
-    Q_INVOKABLE void cancelCut();
+    Q_INVOKABLE void exportAudio();
+    Q_INVOKABLE void cancelSaving();
     // The time of the picture over the timeline for the time under the mouse (F-32).
     Q_INVOKABLE double previewTime(double seconds) const;
     Q_INVOKABLE static QString formatTime(double seconds);
@@ -79,9 +85,9 @@ signals:
     void readyChanged();
     void markersChanged();
     void keyframesChanged();
-    void canCutChanged();
-    void cuttingChanged();
-    void cutProgressChanged();
+    void canSaveChanged();
+    void savingChanged();
+    void saveProgressChanged();
     void messageChanged();
     // A file has to be chosen with the open file dialog.
     void fileRequested();
@@ -128,14 +134,21 @@ private:
     void handleSeekCompleted();
     void handlePositionChanged();
     void handlePausedChanged();
+    bool canSave() const;
+    void startSaving();
+    void stopSaving();
     void finishCut(const svc::CutResult &result, const QString &targetPath);
-    void setCutProgress(int percent);
+    void finishAudioExport(const svc::AudioExportResult &result);
+    void setSaveProgress(int percent);
+    // Progress of the task that runs in the background, reported in the window's thread.
+    std::function<void(int)> progressReporter();
     void setMessage(const QString &message, bool isError);
 
     MpvObject *m_player = nullptr;
     QString m_videoPath;
     bool m_ready = false;
     double m_firstKeyframe = 0;
+    int m_audioTrackCount = 0;
     svc::VideoRange m_video;
     svc::Markers m_markers;
     // Used by one background task at a time.
@@ -151,9 +164,9 @@ private:
     // back from that time would find the same keyframe.
     std::optional<double> m_steppedTo;
     FragmentPlayback m_fragmentPlayback = FragmentPlayback::Off;
-    bool m_cutting = false;
-    int m_cutProgress = 0;
-    std::atomic_bool m_cancelCut = false;
+    bool m_saving = false;
+    int m_saveProgress = 0;
+    std::atomic_bool m_cancelSaving = false;
     // The list grows while the file is scanned. Each scan has its flag, as the next one can start before it ends.
     QList<double> m_keyframes;
     std::shared_ptr<std::atomic_bool> m_cancelScan;

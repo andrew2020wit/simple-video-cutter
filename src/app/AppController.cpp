@@ -17,13 +17,13 @@ constexpr double seekMarginWithoutIndex = 0.5;
 } // namespace
 
 AppController::AppController(QObject *parent) : QObject(parent) {
-    // A keyframe search, the scan of the file and a cut run at the same time.
+    // A keyframe search, the scan of the file and a cut or an audio export run at the same time.
     m_pool.setMaxThreadCount(3);
 }
 
 AppController::~AppController() {
-    // Closing the window during a cut cancels it (F-18).
-    m_cancelCut = true;
+    // Closing the window during a cut or an audio export cancels it (F-18, F-38).
+    m_cancelSaving = true;
     stopKeyframeScan();
     m_pool.waitForDone();
 }
@@ -70,17 +70,25 @@ QList<double> AppController::keyframes() const {
     return m_keyframes;
 }
 
+// The markers have settled and nothing is being saved.
+bool AppController::canSave() const {
+    return m_ready && !m_saving && !m_lookupRunning && m_lookups.empty() && m_markers.start < m_markers.end;
+}
+
 bool AppController::canCut() const {
-    return m_ready && !m_cutting && !m_lookupRunning && m_lookups.empty() && m_markers.start < m_markers.end &&
-           !svc::isWholeVideo(m_markers, m_video);
+    return canSave() && !svc::isWholeVideo(m_markers, m_video);
 }
 
-bool AppController::cutting() const {
-    return m_cutting;
+bool AppController::canExportAudio() const {
+    return canSave() && m_audioTrackCount > 0;
 }
 
-int AppController::cutProgress() const {
-    return m_cutProgress;
+bool AppController::saving() const {
+    return m_saving;
+}
+
+int AppController::saveProgress() const {
+    return m_saveProgress;
 }
 
 QString AppController::message() const {
@@ -116,7 +124,7 @@ void AppController::openFile(const QString &path) {
     m_keyframes.clear();
     emit keyframesChanged();
     emit readyChanged();
-    emit canCutChanged();
+    emit canSaveChanged();
 
     m_pool.start([this, generation, path] {
         QString error;
@@ -156,6 +164,8 @@ void AppController::finishOpening(int generation, const QString &path,
     m_videoPath = path;
     m_finder = finder;
     m_firstKeyframe = firstKeyframe;
+    // No task uses the finder before the file is ready.
+    m_audioTrackCount = finder->audioTrackCount();
     m_player->loadFile(path, finder->hasSeekIndex() ? 0 : seekMarginWithoutIndex);
 }
 
@@ -175,7 +185,7 @@ void AppController::handleFileLoaded() {
     m_ready = true;
     emit readyChanged();
     emit markersChanged();
-    emit canCutChanged();
+    emit canSaveChanged();
     startKeyframeScan();
 }
 
@@ -208,7 +218,7 @@ void AppController::failOpening(const QString &error) {
     m_ready = false;
     m_videoPath.clear();
     emit readyChanged();
-    emit canCutChanged();
+    emit canSaveChanged();
     emit openFailed(error);
 }
 
@@ -235,20 +245,20 @@ void AppController::stepKeyframe(int direction) {
 }
 
 void AppController::setStart() {
-    if (m_ready && !m_cutting) {
+    if (m_ready && !m_saving) {
         enqueueLookup(LookupKind::SetStart);
     }
 }
 
 void AppController::setEnd() {
-    if (m_ready && !m_cutting) {
+    if (m_ready && !m_saving) {
         enqueueLookup(LookupKind::SetEnd);
     }
 }
 
 void AppController::enqueueLookup(LookupKind kind) {
     m_lookups.push_back({kind, m_steppedTo.value_or(m_player->position())});
-    emit canCutChanged();
+    emit canSaveChanged();
     runNextLookup();
 }
 
@@ -308,7 +318,7 @@ void AppController::finishLookup(int generation, const LookupResult &result) {
         }
     }
 
-    emit canCutChanged();
+    emit canSaveChanged();
     runNextLookup();
 }
 
@@ -356,33 +366,66 @@ void AppController::cut() {
     const svc::CutRequest request{m_videoPath, targetPath, m_markers.start,
                                   toVideoEnd ? std::nullopt : std::optional<double>(m_markers.end)};
 
-    m_cancelCut = false;
-    m_cutting = true;
-    setCutProgress(0);
-    setMessage({}, false);
-    emit cuttingChanged();
-    emit canCutChanged();
+    startSaving();
 
-    m_pool.start([this, request, targetPath] {
-        const auto progress = [this](int percent) {
-            QMetaObject::invokeMethod(
-                this, [this, percent] { setCutProgress(percent); }, Qt::QueuedConnection);
-        };
-        const svc::CutResult result = svc::cutFragment(request, m_cancelCut, progress);
+    m_pool.start([this, request, targetPath, progress = progressReporter()] {
+        const svc::CutResult result = svc::cutFragment(request, m_cancelSaving, progress);
 
         QMetaObject::invokeMethod(
             this, [=, this] { finishCut(result, targetPath); }, Qt::QueuedConnection);
     });
 }
 
-void AppController::cancelCut() {
-    m_cancelCut = true;
+void AppController::exportAudio() {
+    if (!canExportAudio()) {
+        return;
+    }
+
+    // At the first keyframe and at the end of the video the audio goes on to the ends of the file (F-35).
+    const bool fromFileStart = svc::sameTime(m_markers.start, m_video.firstKeyframe);
+    const bool toFileEnd = svc::sameTime(m_markers.end, m_video.end);
+    const svc::AudioExportRequest request{m_videoPath,
+                                          fromFileStart ? std::nullopt : std::optional<double>(m_markers.start),
+                                          toFileEnd ? std::nullopt : std::optional<double>(m_markers.end)};
+
+    startSaving();
+
+    m_pool.start([this, request, progress = progressReporter()] {
+        const svc::AudioExportResult result = svc::exportAudio(request, m_cancelSaving, progress);
+
+        QMetaObject::invokeMethod(
+            this, [=, this] { finishAudioExport(result); }, Qt::QueuedConnection);
+    });
+}
+
+void AppController::cancelSaving() {
+    m_cancelSaving = true;
+}
+
+void AppController::startSaving() {
+    m_cancelSaving = false;
+    m_saving = true;
+    setSaveProgress(0);
+    setMessage({}, false);
+    emit savingChanged();
+    emit canSaveChanged();
+}
+
+void AppController::stopSaving() {
+    m_saving = false;
+    emit savingChanged();
+    emit canSaveChanged();
+}
+
+std::function<void(int)> AppController::progressReporter() {
+    return [this](int percent) {
+        QMetaObject::invokeMethod(
+            this, [this, percent] { setSaveProgress(percent); }, Qt::QueuedConnection);
+    };
 }
 
 void AppController::finishCut(const svc::CutResult &result, const QString &targetPath) {
-    m_cutting = false;
-    emit cuttingChanged();
-    emit canCutChanged();
+    stopSaving();
 
     switch (result.outcome) {
     case svc::CutOutcome::Done:
@@ -399,9 +442,33 @@ void AppController::finishCut(const svc::CutResult &result, const QString &targe
     }
 }
 
-void AppController::setCutProgress(int percent) {
-    m_cutProgress = percent;
-    emit cutProgressChanged();
+void AppController::finishAudioExport(const svc::AudioExportResult &result) {
+    stopSaving();
+
+    switch (result.outcome) {
+    case svc::CutOutcome::Done: {
+        QStringList names;
+
+        for (const QString &path : result.paths) {
+            names.append(QFileInfo(path).fileName());
+        }
+
+        setMessage(tr("Saved %1").arg(names.join(QStringLiteral(", "))), false);
+
+        break;
+    }
+    case svc::CutOutcome::Cancelled:
+        break;
+    case svc::CutOutcome::Failed:
+        setMessage(result.error, true);
+
+        break;
+    }
+}
+
+void AppController::setSaveProgress(int percent) {
+    m_saveProgress = percent;
+    emit saveProgressChanged();
 }
 
 void AppController::setMessage(const QString &message, bool isError) {

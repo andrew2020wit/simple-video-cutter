@@ -23,6 +23,9 @@ public:
     // Containers such as MPEG-TS have no index: a seek to a time can land just past the keyframe at that time.
     bool hasSeekIndex() const;
 
+    // The audio export needs at least one (F-34).
+    int audioTrackCount() const;
+
 private:
     struct Private;
 

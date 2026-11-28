@@ -57,6 +57,16 @@ bool KeyframeFinder::hasSeekIndex() const {
     return (d->input->iformat->flags & AVFMT_TS_DISCONT) == 0;
 }
 
+int KeyframeFinder::audioTrackCount() const {
+    int count = 0;
+
+    for (unsigned int i = 0; i < d->input->nb_streams; ++i) {
+        count += d->input->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO ? 1 : 0;
+    }
+
+    return count;
+}
+
 KeyframeNeighbours KeyframeFinder::neighbours(double seconds) {
     AVFormatContext *input = d->input.get();
     const AVStream *stream = input->streams[d->videoStream];
