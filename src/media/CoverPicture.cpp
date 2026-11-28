@@ -20,6 +20,14 @@ namespace {
 // The scale of quality of the MJPEG encoder, from 1 (best) to 31.
 constexpr int jpegQuality = 2;
 
+// Full-range YUV 4:2:0, which JPEG means. Before FFmpeg 5.0 (libavcodec 59) the encoder takes it only as the
+// deprecated "J" format; the planes are the same.
+#if LIBAVCODEC_VERSION_MAJOR < 59
+constexpr AVPixelFormat jpegPixelFormat = AV_PIX_FMT_YUVJ420P;
+#else
+constexpr AVPixelFormat jpegPixelFormat = AV_PIX_FMT_YUV420P;
+#endif
+
 void appendBigEndian(QByteArray &block, quint32 value) {
     char bytes[4];
     qToBigEndian(value, bytes);
@@ -110,7 +118,7 @@ QByteArray encodeJpeg(const VideoFrame &picture) {
     // Full-range YUV is what JPEG means; with a sample aspect ratio the encoder writes the JFIF header.
     context->width = picture.width;
     context->height = picture.height;
-    context->pix_fmt = AV_PIX_FMT_YUV420P;
+    context->pix_fmt = jpegPixelFormat;
     context->color_range = AVCOL_RANGE_JPEG;
     context->time_base = AVRational{1, 1};
     context->sample_aspect_ratio = AVRational{1, 1};
@@ -121,7 +129,7 @@ QByteArray encodeJpeg(const VideoFrame &picture) {
         return {};
     }
 
-    frame->format = AV_PIX_FMT_YUV420P;
+    frame->format = jpegPixelFormat;
     frame->width = picture.width;
     frame->height = picture.height;
     frame->color_range = AVCOL_RANGE_JPEG;
@@ -130,6 +138,7 @@ QByteArray encodeJpeg(const VideoFrame &picture) {
         return {};
     }
 
+    // The full range is set below, so the converter gets the plain format even where the encoder needs the "J" one.
     SwsContext *converter = sws_getContext(picture.width, picture.height, AV_PIX_FMT_RGB32, picture.width,
                                            picture.height, AV_PIX_FMT_YUV420P, SWS_BICUBIC, nullptr, nullptr, nullptr);
 

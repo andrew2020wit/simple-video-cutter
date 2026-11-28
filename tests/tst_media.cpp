@@ -802,7 +802,7 @@ private slots:
             cancel = true;
         };
 
-        const AudioExportResult result = exportAudio({source, std::nullopt, std::nullopt}, cancel, cancelOnProgress);
+        const AudioExportResult result = exportAudio({source, std::nullopt, std::nullopt, std::nullopt}, cancel, cancelOnProgress);
         QVERIFY(result.outcome == CutOutcome::Cancelled);
         QVERIFY(result.paths.isEmpty());
         QCOMPARE(QFileInfo(source).dir().entryList(QDir::Files), QStringList{QStringLiteral("sample.mkv")});

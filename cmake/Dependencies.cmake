@@ -37,6 +37,22 @@ if(WIN32)
     set(SVC_RUNTIME_DLLS ${mpvDll} ${ffmpegDlls})
 else()
     find_package(PkgConfig REQUIRED)
+
+    if(APPLE)
+        # Homebrew's mpv.pc requires libarchive, which Homebrew keeps out of the pkg-config search path (keg-only:
+        # macOS has a libarchive of its own); without it pkg-config gives no compiler and linker flags for mpv.
+        execute_process(COMMAND brew --prefix libarchive
+            OUTPUT_VARIABLE libarchivePrefix OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+
+        if(libarchivePrefix AND EXISTS "${libarchivePrefix}/lib/pkgconfig")
+            if(DEFINED ENV{PKG_CONFIG_PATH} AND NOT "$ENV{PKG_CONFIG_PATH}" STREQUAL "")
+                set(ENV{PKG_CONFIG_PATH} "${libarchivePrefix}/lib/pkgconfig:$ENV{PKG_CONFIG_PATH}")
+            else()
+                set(ENV{PKG_CONFIG_PATH} "${libarchivePrefix}/lib/pkgconfig")
+            endif()
+        endif()
+    endif()
+
     pkg_check_modules(SVC_MPV REQUIRED IMPORTED_TARGET GLOBAL mpv)
     add_library(Mpv::Mpv ALIAS PkgConfig::SVC_MPV)
 
