@@ -72,8 +72,12 @@ re-encoding. `SPEC.md` is the reference for its behaviour.
 - After every code change, increment the build number (the last number of the version) in the same commit.
   Documentation-only changes do not bump it.
 - Each time the version changes, tell the user the new value in chat.
+- Each new version gets a lightweight tag `v<version>` (for example `v1.2.3`) on the commit that sets it, created
+  right after that commit.
 
 ## Git
 
 - Commit logically complete changes with meaningful messages.
 - Never push and never suggest pushing; push only on an explicit request.
+- When pushing the branch, push the tag of the latest version with it: `git push origin <branch> v<version>`. Push
+  only that tag, not `--tags`. A pushed `v*` tag starts the Release workflow (a GitHub release with the packages).
