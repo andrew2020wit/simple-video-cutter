@@ -39,6 +39,8 @@ certificate, so the first start shows a warning of the operating system.
 
 ## Usage
 
+Video guide (2 minutes): [Simple Video Cutter: Trim, Crop and Export Audio](https://youtu.be/8qeDMrb2SP8).
+
 1. Start the application: the open file dialog appears right away. A path on the command line skips it:
    `simple-video-cutter movie.mkv`. To work with another video, close the application and start it again.
 2. Find the place: click or drag on the timeline, or go from keyframe to keyframe with `←` / `→`. Keyframes are the
