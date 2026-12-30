@@ -9,6 +9,7 @@
 #include <mpv/render_gl.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <vector>
 
@@ -140,6 +141,9 @@ MpvObject::MpvObject(QQuickItem *parent) : QQuickFramebufferObject(parent) {
     mpv_observe_property(handle, 0, "pause", MPV_FORMAT_FLAG);
     mpv_observe_property(handle, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(handle, 0, "duration", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(handle, 0, "video-out-params/dw", MPV_FORMAT_INT64);
+    mpv_observe_property(handle, 0, "video-out-params/dh", MPV_FORMAT_INT64);
+    mpv_observe_property(handle, 0, "video-out-params/rotate", MPV_FORMAT_INT64);
     mpv_observe_property(handle, 0, "volume", MPV_FORMAT_DOUBLE);
     mpv_observe_property(handle, 0, "mute", MPV_FORMAT_FLAG);
     mpv_set_wakeup_callback(handle, onMpvWakeup, this);
@@ -169,6 +173,11 @@ double MpvObject::position() const {
 
 double MpvObject::duration() const {
     return m_duration;
+}
+
+QSize MpvObject::videoSize() const {
+    // The size of mpv is that of the picture before it is turned.
+    return m_videoRotation % 180 == 90 ? m_unturnedVideoSize.transposed() : m_unturnedVideoSize;
 }
 
 int MpvObject::volume() const {
@@ -269,6 +278,15 @@ void MpvObject::handlePropertyChange(const char *name, int format, void *data) {
     } else if (std::strcmp(name, "duration") == 0) {
         m_duration = hasValue ? *static_cast<double *>(data) : 0;
         emit durationChanged();
+    } else if (std::strcmp(name, "video-out-params/dw") == 0) {
+        m_unturnedVideoSize.setWidth(hasValue ? int(*static_cast<std::int64_t *>(data)) : 0);
+        emit videoSizeChanged();
+    } else if (std::strcmp(name, "video-out-params/dh") == 0) {
+        m_unturnedVideoSize.setHeight(hasValue ? int(*static_cast<std::int64_t *>(data)) : 0);
+        emit videoSizeChanged();
+    } else if (std::strcmp(name, "video-out-params/rotate") == 0) {
+        m_videoRotation = hasValue ? int(*static_cast<std::int64_t *>(data)) : 0;
+        emit videoSizeChanged();
     } else if (std::strcmp(name, "volume") == 0) {
         m_volume = hasValue ? int(*static_cast<double *>(data) + 0.5) : 100;
         emit volumeChanged();

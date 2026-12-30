@@ -24,6 +24,8 @@ qt_add_qml_module(simple-video-cutter
     URI SimpleVideoCutter
     VERSION 1.0
     QML_FILES
+        qml/CropIcon.qml
+        qml/CropSelection.qml
         qml/Main.qml
         qml/Timeline.qml
         qml/TimeValue.qml

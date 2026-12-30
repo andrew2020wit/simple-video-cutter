@@ -1,4 +1,5 @@
 qt_add_library(svc_core STATIC
+    CropArea.cpp CropArea.h
     FragmentNaming.cpp FragmentNaming.h
     FramePreview.cpp FramePreview.h
     KeyMapping.cpp KeyMapping.h

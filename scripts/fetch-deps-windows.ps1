@@ -16,8 +16,8 @@ param(
 $ErrorActionPreference = "Stop"
 
 $MpvArchive = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "../third-party/mpv-dev-x86_64-20261014-git-ec38361c56.7z"))
-$FfmpegUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n8.1.3-9-g29e619e767-win64-lgpl-shared-8.1.zip"
-$FfmpegSha256 = "3e47bda1607740550141e37c0e49d1e5182b34699f15adfd137ee266d346811a"
+$FfmpegUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n8.1.3-9-g29e619e767-win64-gpl-shared-8.1.zip"
+$FfmpegSha256 = "dfe81c3aa0a546ee81980b1b824486dd0fe0a1d452f00cb55135379a74be7bcf"
 
 function Get-VerifiedDownload([string]$Url, [string]$Sha256, [string]$DownloadDir) {
     $path = Join-Path $DownloadDir ([System.IO.Path]::GetFileName($Url))

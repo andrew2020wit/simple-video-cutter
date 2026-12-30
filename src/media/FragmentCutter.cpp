@@ -3,6 +3,7 @@
 #include "Markers.h"
 #include "MediaInput.h"
 #include "MediaOutput.h"
+#include "VideoCropper.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -17,6 +18,7 @@ extern "C" {
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 namespace svc {
@@ -183,6 +185,14 @@ private:
             }
 
             m_streamMap[i] = to->index;
+
+            if (m_request.area && int(i) == m_videoStream) {
+                const CutResult result = openCropper(from, to);
+
+                if (result.outcome != CutOutcome::Done) {
+                    return result;
+                }
+            }
         }
 
         if (const QString error = m_output.open(); !error.isEmpty()) {
@@ -190,6 +200,17 @@ private:
         }
 
         return {CutOutcome::Done, {}};
+    }
+
+    CutResult openCropper(const AVStream *from, AVStream *to) {
+        m_cropper = std::make_unique<VideoCropper>();
+        QString error = m_cropper->open(m_input.get(), m_videoStream, *m_request.area, m_start, m_output.context());
+
+        if (error.isEmpty()) {
+            error = m_cropper->describe(from, m_output.context(), to);
+        }
+
+        return error.isEmpty() ? CutResult{CutOutcome::Done, {}} : stopped(error);
     }
 
     // Cover art comes with the first packets of a file, and seeking skips them.
@@ -297,7 +318,7 @@ private:
             if (isInFragment(packet, from, time)) {
                 const bool isMainVideo = packet->stream_index == m_videoStream;
                 const QString error =
-                    m_output.write(packet, from, m_streamMap[packet->stream_index], m_startInMicroseconds);
+                    isMainVideo && m_cropper ? m_cropper->process(packet, croppedPacketWriter()) : write(packet);
 
                 if (!error.isEmpty()) {
                     return stopped(error);
@@ -312,6 +333,13 @@ private:
 
             av_packet_unref(packet);
 
+            // The last pictures go to the file before the other streams are read on.
+            if (m_cropper && m_videoStates[m_videoStream].finished && !m_cropperFinished) {
+                if (const CutResult finished = finishCropper(); finished.outcome != CutOutcome::Done) {
+                    return finished;
+                }
+            }
+
             if (m_videoStates[m_videoStream].finished && time && *time > *m_end + readAhead) {
                 break;
             }
@@ -325,7 +353,39 @@ private:
             return stopped(QObject::tr("No keyframe was found at the start of the fragment."));
         }
 
-        return {CutOutcome::Done, {}};
+        return m_cropper && !m_cropperFinished ? finishCropper() : CutResult{CutOutcome::Done, {}};
+    }
+
+    QString write(AVPacket *packet) {
+        const int stream = packet->stream_index;
+
+        return m_output.write(packet, m_input->streams[stream], m_streamMap[stream], m_startInMicroseconds);
+    }
+
+    // An encoder can hold many pictures and give them all at the end, so a cancellation is checked here too.
+    VideoCropper::PacketSink croppedPacketWriter() {
+        return [this](AVPacket *packet) {
+            if (m_cancel) {
+                return ffmpegError(AVERROR_EXIT);
+            }
+
+            packet->stream_index = m_videoStream;
+
+            return write(packet);
+        };
+    }
+
+    CutResult finishCropper() {
+        // Without any packet of the video the caller reports the error.
+        m_cropperFinished = true;
+
+        if (!m_hasVideo) {
+            return {CutOutcome::Done, {}};
+        }
+
+        const QString error = m_cropper->finish(croppedPacketWriter());
+
+        return error.isEmpty() ? CutResult{CutOutcome::Done, {}} : stopped(error);
     }
 
     CutResult finish() {
@@ -348,6 +408,9 @@ private:
     InputContext m_input;
     // Declared after the input: nothing of it refers to the input, but it must be closed first when a cut stops.
     OutputFile m_output;
+    // Only with an area of the picture.
+    std::unique_ptr<VideoCropper> m_cropper;
+    bool m_cropperFinished = false;
     std::vector<int> m_streamMap;
     std::vector<VideoState> m_videoStates;
     int m_videoStream = -1;

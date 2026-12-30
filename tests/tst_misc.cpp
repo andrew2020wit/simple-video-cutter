@@ -1,7 +1,9 @@
+#include "CropArea.h"
 #include "FramePreview.h"
 #include "KeyMapping.h"
 #include "TimeFormat.h"
 
+#include <QRect>
 #include <QTest>
 
 class TestMisc : public QObject {
@@ -34,6 +36,55 @@ private slots:
         QFETCH(double, expected);
 
         QCOMPARE(svc::framePreviewTime(keyframes, duration, seconds), expected);
+    }
+
+    // F-41.
+    void storedArea_data() {
+        QTest::addColumn<QList<double>>("area");
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<int>("rotation");
+        QTest::addColumn<QSize>("step");
+        QTest::addColumn<QRect>("expected");
+
+        const QList<double> area{0.1, 0.2, 0.3, 0.5};
+        const QSize size(1000, 500);
+        const QSize step(2, 2);
+
+        QTest::newRow("not turned") << area << size << 0 << step << QRect(100, 100, 300, 250);
+        QTest::newRow("90 degrees") << area << size << 90 << step << QRect(200, 300, 500, 150);
+        QTest::newRow("180 degrees") << area << size << 180 << step << QRect(600, 150, 300, 250);
+        QTest::newRow("270 degrees") << area << size << 270 << step << QRect(300, 50, 500, 150);
+        QTest::newRow("the nearest even pixels") << QList<double>{0.0133, 0.0067, 0.5, 0.5} << QSize(100, 100) << 0
+                                                 << step << QRect(2, 0, 50, 50);
+        QTest::newRow("rows of an interlaced picture") << QList<double>{0.1, 0.1, 0.5, 0.5} << QSize(100, 100) << 0
+                                                       << QSize(2, 4) << QRect(10, 12, 50, 48);
+        QTest::newRow("the whole picture of an odd size") << QList<double>{0, 0, 1, 1} << QSize(101, 51) << 0 << step
+                                                          << QRect(0, 0, 100, 50);
+        QTest::newRow("at least one step") << QList<double>{1, 1, 0, 0} << QSize(100, 100) << 0 << step
+                                           << QRect(98, 98, 2, 2);
+    }
+
+    void storedArea() {
+        QFETCH(QList<double>, area);
+        QFETCH(QSize, size);
+        QFETCH(int, rotation);
+        QFETCH(QSize, step);
+        QFETCH(QRect, expected);
+
+        const svc::PixelArea result = svc::storedArea({area[0], area[1], area[2], area[3]}, size.width(),
+                                                      size.height(), rotation, step.width(), step.height());
+
+        QCOMPARE(QRect(result.x, result.y, result.width, result.height), expected);
+    }
+
+    // F-40.
+    void isUsableArea() {
+        QVERIFY(svc::isUsableArea({0, 0, 1, 1}, 640, 360));
+        QVERIFY(svc::isUsableArea({0.5, 0.5, 0.05, 0.1}, 640, 360));
+        QVERIFY(!svc::isUsableArea({0.5, 0.5, 0.04, 0.1}, 640, 360));
+        QVERIFY(!svc::isUsableArea({0.5, 0.5, 0.05, 0.08}, 640, 360));
+        QVERIFY(!svc::isUsableArea({0.8, 0.5, 0.3, 0.3}, 640, 360));
+        QVERIFY(!svc::isUsableArea({0, 0, 1, 1}, 0, 0));
     }
 
     void formatTime_data() {

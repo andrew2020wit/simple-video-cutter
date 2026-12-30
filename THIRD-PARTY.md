@@ -16,7 +16,8 @@ libplacebo, zlib). Which of them are in a package and how they are built depends
 
 - **Windows** (zip): Qt from the official Qt builds; libmpv from
   [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake), which links its dependencies
-  statically; FFmpeg from the LGPL shared builds of [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds).
+  statically; FFmpeg from the GPL shared builds of [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds), which
+  contain the encoders x264 and x265 (GPL-2.0-or-later).
   The build recipes of both projects list every library with its version and source. The libmpv build, made from mpv
   commit [ec38361c56](https://github.com/mpv-player/mpv/commit/ec38361c56), is stored in [third-party](third-party);
   the pinned FFmpeg build is in [scripts/fetch-deps-windows.ps1](scripts/fetch-deps-windows.ps1). The package also

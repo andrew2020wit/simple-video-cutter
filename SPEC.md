@@ -19,7 +19,8 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 - **P-01. Purpose.** A minimal desktop application: open a video, mark the start and the end of a fragment, save
   the fragment to a new file or its audio tracks to audio files.
 - **P-02. No re-encoding.** Streams are copied as they are, so the fragment has the same codecs and the same
-  quality as the source, and cutting takes about as long as copying the data.
+  quality as the source, and cutting takes about as long as copying the data. The one exception is a selected area of
+  the picture (F-40): a part of the picture cannot be saved without encoding the video again.
 - **P-03. Keyframes only.** Both ends of a fragment lie on keyframes of the video stream. Frame-accurate cutting
   is not supported, because it would need re-encoding (P-02).
 - **P-04. Cross-platform.** Windows, Linux and macOS.
@@ -88,7 +89,8 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 
 ### 1.4. Cutting
 
-- **F-16. The "Cut" button / `C`** saves the fragment. It is disabled while the fragment is the whole video.
+- **F-16. The "Cut" button / `C`** saves the fragment. It is disabled while the fragment is the whole video and no area
+  of the picture is selected (F-40).
 - **F-17. In the background.** Cutting does not block the window. A progress bar and a "Cancel" button are shown
   meanwhile; the markers are unavailable.
 - **F-18. No partial files.** After a cancellation, an error or closing the window during a cut, no file of the
@@ -102,6 +104,8 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
   in the window.
 
 ### 1.5. The resulting file
+
+These items describe a cut without a selected area; section 1.8 says what an area changes.
 
 - **F-22. Same codecs and container.** The fragment has the same container and the same codecs as the source.
 - **F-23. Streams.** All video, audio and subtitle streams are copied, in the same order and with their language
@@ -158,14 +162,31 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
 
 - **F-28.** Letter keys also work with a Russian or Ukrainian keyboard layout.
 
+### 1.8. An area of the picture
+
+- **F-40. Selecting an area:** the button with scissors and a dashed square, next to "Cut", turns the selection on;
+  then dragging the mouse over the video draws a rectangle. The rest of the picture is dimmed. Dragging again replaces
+  the area, a click without dragging leaves it as it is, and an area with a side shorter than 32 px of the video is
+  ignored. Pressing the button again removes the area and turns the selection off. The area is removed when another
+  file is opened (F-19), and cannot be changed during a cut or an audio export.
+- **F-41. Saving the area:** with an area, "Cut" saves only this part of the picture, for the whole video too; what is
+  outside it is not in the file. The edges of the area go to the nearest even pixels, in interlaced video to a multiple
+  of 4 rows. The place and the names of the files are the same as without an area (F-24 – F-26).
+- **F-42. Encoding:** only the main video stream is encoded again, with a constant quality close to that of the source;
+  this is much slower than copying. The other streams are copied (F-23). The codec is that of the source; when the
+  FFmpeg of the package has no suitable encoder for it, H.264; when the container does not take H.264 either, the cut
+  fails with a message. Keyframes of the source stay keyframes, so the fragment can be cut at the same places.
+- The area does not change the audio export or its picture (F-39).
+
 ---
 
 ## 2. Out of scope
 
-- Re-encoding, conversion of a video to another format, frame-accurate cutting (P-02, P-03).
+- Re-encoding other than for an area of the picture (F-42), conversion of a video to another format, frame-accurate
+  cutting (P-02, P-03).
 - Several fragments in one operation, joining fragments, batch processing of files.
 - Choosing another video in a running application (P-10), drag & drop of files.
-- Filters, cropping, rotation and any other change of the picture or sound.
+- Filters, rotation and any other change of the picture or sound, except saving an area of the picture (F-40).
 - Removing or choosing streams, editing metadata.
 - Audio-only files.
 
@@ -235,3 +256,11 @@ have gaps. Questions Q-01…Q-05 are resolved and recorded in the items below; n
   attached picture stream, Matroska an attachment `cover.jpg` or `cover.png`, Ogg a `METADATA_BLOCK_PICTURE` comment,
   as the Ogg muxer of FFmpeg takes no picture stream.
 - **Rotation** and other stream side data are copied with the stream parameters.
+- **Area of the picture** (F-40 – F-42). The window gives the area in fractions of the picture as it is shown; the
+  cutter turns it back by the rotation of the stream, which stays in the new file, and adds the borders that the
+  container hides (Matroska). The pictures are decoded and encoded by `libavcodec` in the background task of the cut.
+  Encoders: `libx264`, `libx265`, `libsvtav1` or `libaom-av1`, `libvpx`, `libvpx-vp9`, `libtheora`, `prores_ks`, and
+  the encoders of FFmpeg itself for the other codecs; the Windows package therefore uses a GPL build of FFmpeg. The
+  picture is scaled only for MPEG-1 and MPEG-2 with pixels that are not square: these know only a few shapes of the
+  whole picture, so it gets square pixels. HDR metadata is kept when the container has it; metadata that is only in the
+  video stream, and Dolby Vision and HDR10+, are lost.

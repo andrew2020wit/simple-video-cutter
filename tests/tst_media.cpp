@@ -14,6 +14,7 @@ extern "C" {
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRectF>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -205,7 +206,7 @@ private:
         const auto ignoreProgress = [](int) {
         };
 
-        return cutFragment({sample(name), target, start, end}, cancel, ignoreProgress);
+        return cutFragment({sample(name), target, start, end, std::nullopt}, cancel, ignoreProgress);
     }
 
     // A copy of a sample in a folder of its own: the audio files of an export go next to the video.
@@ -364,7 +365,8 @@ private slots:
         const auto ignoreProgress = [](int) {
         };
         const QString second = m_folder.filePath(QStringLiteral("program-stream-second.mpg"));
-        const CutResult secondResult = cutFragment({first, second, *around.before, *around.after}, cancel, ignoreProgress);
+        const CutResult secondResult = cutFragment(
+            {first, second, *around.before, *around.after, std::nullopt}, cancel, ignoreProgress);
         QVERIFY2(secondResult.outcome == CutOutcome::Done, qPrintable(secondResult.error));
 
         const Summary fragment = summarize(second);
@@ -458,6 +460,106 @@ private slots:
         QVERIFY(!QFile::exists(target + QStringLiteral(".part")));
     }
 
+
+    void savesAnAreaOfThePicture_data() {
+        QTest::addColumn<QString>("name");
+        // In the picture as it is shown and as it is stored: 32 x 24 pixels.
+        QTest::addColumn<QRectF>("area");
+        QTest::addColumn<QRect>("pixels");
+        QTest::addColumn<int>("rotation");
+
+        const QRectF area(16.0 / 64, 8.0 / 36, 32.0 / 64, 24.0 / 36);
+        const QRect pixels(16, 8, 32, 24);
+
+        QTest::newRow("mp4") << "sample.mp4" << area << pixels << 0;
+        QTest::newRow("mkv") << "sample.mkv" << area << pixels << 0;
+        QTest::newRow("ts") << "sample.ts" << area << pixels << 0;
+        QTest::newRow("mpeg-ps") << "sample.mpg" << area << pixels << 0;
+        QTest::newRow("open gop") << "open-gop.mkv" << area << pixels << 0;
+        // Turned clockwise by 270 degrees: the left column of the stored picture is the bottom row of the shown one.
+        QTest::newRow("rotated") << "rotated.mp4" << QRectF(8.0 / 36, 8.0 / 64, 24.0 / 36, 32.0 / 64)
+                                 << QRect(24, 8, 32, 24) << 270;
+    }
+
+    // F-41, F-42: the pictures of the area are those of the source, at the same times, and the other streams are copied.
+    void savesAnAreaOfThePicture() {
+        QFETCH(QString, name);
+        QFETCH(QRectF, area);
+        QFETCH(QRect, pixels);
+        QFETCH(int, rotation);
+
+        const QString path = sample(name.toLatin1().constData());
+        const std::vector<double> keyframes = summarize(path).keyframes;
+        const QString copyPath = m_folder.filePath(QStringLiteral("copy-") + name);
+        const QString areaPath = m_folder.filePath(QStringLiteral("area-") + name);
+        const std::atomic_bool cancel = false;
+        const auto ignoreProgress = [](int) {
+        };
+        CutRequest request{path, copyPath, keyframes[1], keyframes[2], std::nullopt};
+        const CutResult copyResult = cutFragment(request, cancel, ignoreProgress);
+        QVERIFY2(copyResult.outcome == CutOutcome::Done, qPrintable(copyResult.error));
+
+        request.targetPath = areaPath;
+        request.area = CropArea{area.x(), area.y(), area.width(), area.height()};
+        const CutResult areaResult = cutFragment(request, cancel, ignoreProgress);
+        QVERIFY2(areaResult.outcome == CutOutcome::Done, qPrintable(areaResult.error));
+
+        const Summary copy = summarize(copyPath);
+        const Summary cropped = summarize(areaPath);
+        QCOMPARE(cropped.format, copy.format);
+        QVERIFY(cropped.codecs == copy.codecs);
+        QVERIFY(cropped.languages == copy.languages);
+        QCOMPARE(cropped.audioPackets, copy.audioPackets);
+        QCOMPARE(cropped.subtitlePackets, copy.subtitlePackets);
+        QVERIFY(closeTo(cropped.firstAudio - cropped.frames.front(), copy.firstAudio - copy.frames.front(), 0.002));
+        QVERIFY(!QFile::exists(areaPath + QStringLiteral(".part")));
+
+        QString error;
+        const InputContext input = openInput(areaPath, nullptr, &error);
+        QVERIFY2(input, qPrintable(error));
+
+        const AVStream *stream = input->streams[mainVideoStream(input.get())];
+        QCOMPARE(QSize(stream->codecpar->width, stream->codecpar->height), pixels.size());
+        QCOMPARE(displayRotation(stream), rotation);
+
+        const std::vector<DecodedFrame> expected = decodeAllFrames(copyPath);
+        const std::vector<DecodedFrame> actual = decodeAllFrames(areaPath);
+        QVERIFY(!expected.empty());
+        QCOMPARE(actual.size(), expected.size());
+
+        // Most pictures of MPEG-PS have no time of their own, and FFmpeg derives it a few frames off.
+        const double tolerance = name.endsWith(QStringLiteral(".mpg")) ? 3 * frame + 0.002 : 0.002;
+
+        for (size_t i = 0; i < actual.size(); ++i) {
+            QVERIFY(closeTo(actual[i].time - actual[0].time, expected[i].time - expected[0].time, tolerance));
+
+            qint64 difference = 0;
+
+            for (int y = 0; y < pixels.height(); ++y) {
+                const char *actualRow = actual[i].pixels.constData() + qsizetype(y) * pixels.width() * 4;
+                const char *expectedRow =
+                    expected[i].pixels.constData() + (qsizetype(y + pixels.y()) * 64 + pixels.x()) * 4;
+
+                for (int byte = 0; byte < pixels.width() * 4; ++byte) {
+                    difference += std::abs(int(uchar(actualRow[byte])) - int(uchar(expectedRow[byte])));
+                }
+            }
+
+            const double meanDifference = double(difference) / (pixels.width() * pixels.height() * 3);
+            QVERIFY2(meanDifference < 10, qPrintable(QString::number(meanDifference)));
+        }
+    }
+
+    void cancelledSavingOfAnAreaLeavesNoFile() {
+        const QString target = m_folder.filePath(QStringLiteral("cancelled-area.mp4"));
+        std::atomic_bool cancel = false;
+        const CutResult result = cutFragment({sample("sample.mp4"), target, 0, std::nullopt, CropArea{0, 0, 1, 1}},
+                                             cancel, [&cancel](int) { cancel = true; });
+
+        QCOMPARE(result.outcome, CutOutcome::Cancelled);
+        QVERIFY(!QFile::exists(target));
+        QVERIFY(!QFile::exists(target + QStringLiteral(".part")));
+    }
 
     void cutsToTheEndOfTheVideo() {
         const QString target = m_folder.filePath(QStringLiteral("to-end.mp4"));

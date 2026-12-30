@@ -72,7 +72,7 @@ ApplicationWindow {
     width: 1000
     height: 680
     // The row of buttons and times fits, with hours in the times.
-    minimumWidth: 820
+    minimumWidth: 870
     minimumHeight: 420
     visible: true
     // F-33. The file name goes in last: it can contain "%2" and the like.
@@ -146,6 +146,16 @@ ApplicationWindow {
                     id: player
 
                     anchors.fill: parent
+                }
+
+                CropSelection {
+                    anchors.fill: parent
+                    visible: App.selectingArea
+                    editable: window.editable
+                    videoSize: player.videoSize
+                    area: App.area
+
+                    onAreaSelected: area => App.selectArea(area)
                 }
             }
 
@@ -245,6 +255,30 @@ ApplicationWindow {
                         highlighted: true
 
                         onClicked: App.cut()
+                    }
+
+                    Button {
+                        id: cropButton
+
+                        enabled: window.editable
+                        focusPolicy: Qt.NoFocus
+                        implicitWidth: 36
+                        checkable: true
+                        checked: App.selectingArea
+                        Accessible.name: ToolTip.text
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 500
+                        ToolTip.text: App.selectingArea ? qsTr("Remove the selected area")
+                                                        : qsTr("Select the area of the picture to save")
+
+                        contentItem: Item {
+                            CropIcon {
+                                anchors.centerIn: parent
+                                opacity: cropButton.enabled ? 1 : 0.4
+                            }
+                        }
+
+                        onToggled: App.selectingArea = checked
                     }
 
                     Button {

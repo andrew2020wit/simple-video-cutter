@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QQuickFramebufferObject>
+#include <QSize>
 #include <QtQml/qqmlregistration.h>
 
 #include <memory>
@@ -16,6 +17,8 @@ class MpvObject : public QQuickFramebufferObject {
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
     Q_PROPERTY(double position READ position NOTIFY positionChanged)
     Q_PROPERTY(double duration READ duration NOTIFY durationChanged)
+    // The size of the picture as it is shown, with square pixels and after rotation; empty while it is unknown.
+    Q_PROPERTY(QSize videoSize READ videoSize NOTIFY videoSizeChanged)
     Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
     Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY mutedChanged)
 
@@ -29,6 +32,7 @@ public:
     void setPaused(bool paused);
     double position() const;
     double duration() const;
+    QSize videoSize() const;
     int volume() const;
     void setVolume(int volume);
     bool muted() const;
@@ -50,6 +54,7 @@ signals:
     void pausedChanged();
     void positionChanged();
     void durationChanged();
+    void videoSizeChanged();
     void volumeChanged();
     void mutedChanged();
     // The file is open and its duration is known.
@@ -68,6 +73,8 @@ private:
     bool m_paused = true;
     double m_position = 0;
     double m_duration = 0;
+    QSize m_unturnedVideoSize{0, 0};
+    int m_videoRotation = 0;
     int m_volume = 100;
     bool m_muted = false;
 };

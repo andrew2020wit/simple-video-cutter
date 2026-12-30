@@ -5,6 +5,7 @@
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/display.h>
 #include <libavutil/error.h>
 #include <libavutil/mathematics.h>
 }
@@ -78,6 +79,40 @@ int mainVideoStream(const AVFormatContext *context) {
     }
 
     return index;
+}
+
+int displayRotation(const AVStream *stream) {
+    const std::int32_t *matrix = nullptr;
+
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(60, 30, 100)
+    const AVCodecParameters *parameters = stream->codecpar;
+    const AVPacketSideData *sideData = av_packet_side_data_get(
+        parameters->coded_side_data, parameters->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
+
+    if (sideData && sideData->size >= 9 * sizeof(std::int32_t)) {
+        matrix = reinterpret_cast<const std::int32_t *>(sideData->data);
+    }
+#else
+    // Before FFmpeg 6.1 the side data is in the stream. The type of the size argument changed in FFmpeg 5; the display
+    // matrix always has 9 elements.
+    matrix = reinterpret_cast<const std::int32_t *>(
+        av_stream_get_side_data(stream, AV_PKT_DATA_DISPLAYMATRIX, nullptr));
+#endif
+
+    if (!matrix) {
+        return 0;
+    }
+
+    // The matrix turns the picture counterclockwise.
+    const double degrees = -av_display_rotation_get(matrix);
+
+    if (std::isnan(degrees)) {
+        return 0;
+    }
+
+    const int quarterTurns = int(std::lround(degrees / 90)) % 4;
+
+    return (quarterTurns + 4) % 4 * 90;
 }
 
 double fileStartSeconds(const AVFormatContext *context) {

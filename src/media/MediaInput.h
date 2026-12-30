@@ -26,6 +26,9 @@ InputContext openInput(const QString &path, const std::atomic_bool *cancel, QStr
 // Index of the stream that defines the keyframes, -1 without a video stream. Cover art does not count.
 int mainVideoStream(const AVFormatContext *context);
 
+// The clockwise turn of the picture, as the player shows it: 0, 90, 180 or 270 degrees.
+int displayRotation(const AVStream *stream);
+
 // Times in this library are the times of the player: mpv counts from the start time of the file, which is not 0 in
 // some containers (MPEG-TS). Add this to get the time of the packets.
 double fileStartSeconds(const AVFormatContext *context);

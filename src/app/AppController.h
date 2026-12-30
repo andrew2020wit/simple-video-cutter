@@ -9,6 +9,7 @@
 #include <QList>
 #include <QObject>
 #include <QQmlEngine>
+#include <QRectF>
 #include <QString>
 #include <QThreadPool>
 #include <QUrl>
@@ -33,6 +34,10 @@ class AppController : public QObject {
     Q_PROPERTY(double startMarker READ startMarker NOTIFY markersChanged)
     Q_PROPERTY(double endMarker READ endMarker NOTIFY markersChanged)
     Q_PROPERTY(QList<double> keyframes READ keyframes NOTIFY keyframesChanged)
+    // The mode in which the mouse selects an area of the picture; leaving it removes the area (F-40).
+    Q_PROPERTY(bool selectingArea READ selectingArea WRITE setSelectingArea NOTIFY areaChanged)
+    // In fractions of the picture as it is shown; empty: no area, the whole picture is saved.
+    Q_PROPERTY(QRectF area READ area NOTIFY areaChanged)
     Q_PROPERTY(bool canCut READ canCut NOTIFY canSaveChanged)
     Q_PROPERTY(bool canExportAudio READ canExportAudio NOTIFY canSaveChanged)
     // A cut or an audio export is running.
@@ -54,6 +59,9 @@ public:
     double startMarker() const;
     double endMarker() const;
     QList<double> keyframes() const;
+    bool selectingArea() const;
+    void setSelectingArea(bool selecting);
+    QRectF area() const;
     bool canCut() const;
     bool canExportAudio() const;
     bool saving() const;
@@ -71,6 +79,8 @@ public:
     Q_INVOKABLE void stepKeyframe(int direction);
     Q_INVOKABLE void setStart();
     Q_INVOKABLE void setEnd();
+    // Replaces the area; one that is too small is ignored.
+    Q_INVOKABLE void selectArea(const QRectF &area);
     Q_INVOKABLE void playFragment();
     Q_INVOKABLE void cut();
     Q_INVOKABLE void exportAudio();
@@ -85,6 +95,7 @@ signals:
     void readyChanged();
     void markersChanged();
     void keyframesChanged();
+    void areaChanged();
     void canSaveChanged();
     void savingChanged();
     void saveProgressChanged();
@@ -151,6 +162,8 @@ private:
     int m_audioTrackCount = 0;
     svc::VideoRange m_video;
     svc::Markers m_markers;
+    bool m_selectingArea = false;
+    QRectF m_area;
     // Used by one background task at a time.
     std::shared_ptr<svc::KeyframeFinder> m_finder;
     // Opening a file makes results of older requests obsolete.

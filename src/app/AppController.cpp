@@ -1,5 +1,6 @@
 #include "AppController.h"
 
+#include "CropArea.h"
 #include "FragmentNaming.h"
 #include "FramePreview.h"
 #include "KeyMapping.h"
@@ -70,13 +71,45 @@ QList<double> AppController::keyframes() const {
     return m_keyframes;
 }
 
+bool AppController::selectingArea() const {
+    return m_selectingArea;
+}
+
+void AppController::setSelectingArea(bool selecting) {
+    if (selecting == m_selectingArea || m_saving || (selecting && !m_ready)) {
+        return;
+    }
+
+    m_selectingArea = selecting;
+    m_area = {};
+    emit areaChanged();
+    emit canSaveChanged();
+}
+
+QRectF AppController::area() const {
+    return m_area;
+}
+
+void AppController::selectArea(const QRectF &area) {
+    const QSize size = m_player->videoSize();
+
+    if (!m_selectingArea || m_saving ||
+        !svc::isUsableArea({area.x(), area.y(), area.width(), area.height()}, size.width(), size.height())) {
+        return;
+    }
+
+    m_area = area;
+    emit areaChanged();
+    emit canSaveChanged();
+}
+
 // The markers have settled and nothing is being saved.
 bool AppController::canSave() const {
     return m_ready && !m_saving && !m_lookupRunning && m_lookups.empty() && m_markers.start < m_markers.end;
 }
 
 bool AppController::canCut() const {
-    return canSave() && !svc::isWholeVideo(m_markers, m_video);
+    return canSave() && (!m_area.isEmpty() || !svc::isWholeVideo(m_markers, m_video));
 }
 
 bool AppController::canExportAudio() const {
@@ -119,10 +152,13 @@ void AppController::openFile(const QString &path) {
     m_steppedTo.reset();
     m_fragmentPlayback = FragmentPlayback::Off;
     m_ready = false;
+    m_selectingArea = false;
+    m_area = {};
     m_videoPath.clear();
     stopKeyframeScan();
     m_keyframes.clear();
     emit keyframesChanged();
+    emit areaChanged();
     emit readyChanged();
     emit canSaveChanged();
 
@@ -363,8 +399,12 @@ void AppController::cut() {
 
     const QString targetPath = svc::fragmentPath(m_videoPath);
     const bool toVideoEnd = svc::sameTime(m_markers.end, m_video.end);
-    const svc::CutRequest request{m_videoPath, targetPath, m_markers.start,
-                                  toVideoEnd ? std::nullopt : std::optional<double>(m_markers.end)};
+    svc::CutRequest request{m_videoPath, targetPath, m_markers.start,
+                            toVideoEnd ? std::nullopt : std::optional<double>(m_markers.end), std::nullopt};
+
+    if (!m_area.isEmpty()) {
+        request.area = svc::CropArea{m_area.x(), m_area.y(), m_area.width(), m_area.height()};
+    }
 
     startSaving();
 
